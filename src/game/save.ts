@@ -1,5 +1,5 @@
 import { Platform } from '../core/platform'
-import { Art, Disciple, Machine, Path, REALMS, Sect, Stage, createSect } from './sect'
+import { Art, Checkin, Disciple, Machine, Path, REALMS, Sect, Stage, createSect } from './sect'
 
 const KEY = 'lyx_save'
 const BROKEN_KEY = 'lyx_save_broken'
@@ -82,6 +82,14 @@ function reviveDisciples(saved: unknown, base: Disciple[]): Disciple[] {
   return out.length > 0 ? out : base
 }
 
+function reviveCheckin(saved: unknown, base: Checkin): Checkin {
+  if (!saved || typeof saved !== 'object') return base
+  const r = saved as Rec
+  const last = typeof r.lastDate === 'string' ? r.lastDate : ''
+  const streak = Math.max(0, Math.min(7, Math.floor(num(r.streak, 0))))
+  return { lastDate: last, streak }
+}
+
 function revive(raw: Rec): Sect {
   const base = createSect()
 
@@ -93,6 +101,7 @@ function revive(raw: Rec): Sect {
     arts: mergeArts(raw.arts, base.arts),
     machines: mergeMachines(raw.machines, base.machines),
     stages: mergeStageProgress(raw.stages, base.stages),
+    checkin: reviveCheckin(raw.checkin, base.checkin),
   }
 }
 

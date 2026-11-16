@@ -97,6 +97,17 @@ export interface Stage {
   cleared: boolean
 }
 
+export interface Checkin {
+  lastDate: string
+  streak: number
+}
+
+export interface CheckinReward {
+  insight: number
+  stones: number
+  cores: number
+}
+
 export interface Sect {
   stones: number
   insight: number
@@ -105,6 +116,7 @@ export interface Sect {
   arts: Art[]
   machines: Machine[]
   stages: Stage[]
+  checkin: Checkin
 }
 
 export function pathLabel(p: Path): string {
@@ -135,6 +147,7 @@ export function createSect(): Sect {
       { id: 'zhuangjia', name: '复合装甲', desc: '展开护盾，吸收伤害', cost: 90, built: false },
       { id: 'zhuque', name: '朱雀机', desc: '可载人飞行，解锁空中战场', cost: 240, built: false },
     ],
+    checkin: { lastDate: '', streak: 0 },
     stages: [
       {
         id: 's1',
@@ -188,6 +201,57 @@ export function createSect(): Sect {
       },
     ],
   }
+}
+
+function dateKey(d: Date): string {
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+export function todayKey(): string {
+  return dateKey(new Date())
+}
+
+function yesterdayKey(): string {
+  const d = new Date()
+  d.setDate(d.getDate() - 1)
+  return dateKey(d)
+}
+
+/** 七天一轮，第 7 天给机关核 */
+export const CHECKIN_REWARDS: CheckinReward[] = [
+  { insight: 10, stones: 20, cores: 0 },
+  { insight: 14, stones: 30, cores: 0 },
+  { insight: 18, stones: 40, cores: 0 },
+  { insight: 22, stones: 60, cores: 0 },
+  { insight: 28, stones: 80, cores: 0 },
+  { insight: 34, stones: 100, cores: 0 },
+  { insight: 50, stones: 160, cores: 1 },
+]
+
+export function canCheckin(sect: Sect): boolean {
+  return sect.checkin.lastDate !== todayKey()
+}
+
+/** 返回本次签到落在第几天（1-7），以及对应奖励 */
+export function checkinDay(sect: Sect): number {
+  const continuous = sect.checkin.lastDate === yesterdayKey()
+  const next = continuous ? sect.checkin.streak + 1 : 1
+  return next > 7 ? 1 : next
+}
+
+export function doCheckin(sect: Sect): { day: number; reward: CheckinReward } | null {
+  if (!canCheckin(sect)) return null
+  const day = checkinDay(sect)
+  const reward = CHECKIN_REWARDS[day - 1]
+  sect.checkin.lastDate = todayKey()
+  sect.checkin.streak = day
+  sect.insight += reward.insight
+  sect.stones += reward.stones
+  sect.cores += reward.cores
+  return { day, reward }
 }
 
 export function isStageUnlocked(sect: Sect, index: number): boolean {

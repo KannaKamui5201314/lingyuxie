@@ -9,12 +9,16 @@ import {
   Disciple,
   Stage,
   OfflineGain,
+  CHECKIN_REWARDS,
   atPeak,
   balanceOf,
   breakthrough,
   breakthroughCost,
   canBreakthrough,
+  canCheckin,
+  checkinDay,
   currentStage,
+  doCheckin,
   formatDuration,
   isStageUnlocked,
   pathLabel,
@@ -77,6 +81,9 @@ export function createHomeScene(
   let toastAt = 0
   let offline: OfflineGain | null = null
   let collectBtn: LayoutNode | null = null
+  let checkinOpen = false
+  let checkinBtn: LayoutNode | null = null
+  let checkinEntry: LayoutNode | null = null
 
   function showOffline(g: OfflineGain) {
     offline = g
@@ -114,10 +121,12 @@ export function createHomeScene(
     }
 
     const spacer = node({ grow: 1 })
+    const entry = node({ h: 46 * s })
     const btn = node({ h: 52 * s })
     actionBtn = btn
+    checkinEntry = entry
 
-    const kids = [title, sub, divider, stats, balRow, goalCell, recentTitle, recentList, spacer, btn]
+    const kids = [title, sub, divider, stats, balRow, goalCell, recentTitle, recentList, spacer, entry, btn]
     panelNodes = { title, sub, divider, balRow, balL, balTrack, balR, goalCell, recentTitle }
     statCellNodes = statCells
     recentCellNodes = recentCells
@@ -183,6 +192,7 @@ export function createHomeScene(
     stageNodes = []
     actionBtn = null
     backBtn = null
+    checkinEntry = null
     let kids: LayoutNode[]
     if (view === 'stages') kids = buildStagesPanel()
     else if (tab === 0) kids = buildSectPanel()
@@ -194,6 +204,22 @@ export function createHomeScene(
   }
 
   function tapped(x: number, y: number): void {
+    if (checkinOpen) {
+      if (checkinBtn && hit(checkinBtn, x, y)) {
+        const res = doCheckin(sect)
+        checkinOpen = false
+        checkinBtn = null
+        if (res) {
+          p.vibrate(18)
+          audio.play('win', 0.7)
+          rebuild()
+          onDirty()
+          toast(`第 ${res.day} 天 · 修为 +${res.reward.insight} 灵石 +${res.reward.stones}${res.reward.cores ? ' 机关核 +' + res.reward.cores : ''}`)
+        }
+      }
+      return
+    }
+
     if (offline) {
       if (collectBtn && hit(collectBtn, x, y)) {
         offline = null
@@ -233,6 +259,13 @@ export function createHomeScene(
     }
 
     if (tab === 0) {
+      if (checkinEntry && hit(checkinEntry, x, y)) {
+        audio.play('tap', 0.5)
+        checkinOpen = true
+        checkinBtn = node({ h: 44 * s })
+        layout(checkinBtn, W / 2 - 90 * s, H / 2 + 78 * s, 180 * s, 44 * s)
+        return
+      }
       if (actionBtn && hit(actionBtn, x, y)) {
         audio.play('tap', 0.55)
         view = 'stages'
@@ -391,20 +424,54 @@ export function createHomeScene(
       })
     })
 
+    const entry = checkinEntry
+    if (entry) {
+      const can = canCheckin(sect)
+      r.roundRect(entry.x, entry.y, entry.w, entry.h, 10 * s, THEME.bg.surface)
+      r.text('今日签到', entry.x + 14 * s, entry.y + entry.h / 2, {
+        size: 14 * s,
+        color: can ? THEME.text.primary : THEME.text.muted,
+        baseline: 'middle',
+      })
+      if (can) {
+        r.circle(entry.x + 68 * s, entry.y + 15 * s, 3 * s, THEME.state.hp)
+        r.text(`第 ${checkinDay(sect)} 天`, entry.x + entry.w - 62 * s, entry.y + entry.h / 2, {
+          size: 11 * s,
+          color: THEME.text.gold,
+          align: 'right',
+          baseline: 'middle',
+        })
+        r.text('领取 ›', entry.x + entry.w - 14 * s, entry.y + entry.h / 2, {
+          size: 12 * s,
+          color: THEME.ling.bright,
+          align: 'right',
+          baseline: 'middle',
+        })
+      } else {
+        r.text('已签到', entry.x + entry.w - 14 * s, entry.y + entry.h / 2, {
+          size: 12 * s,
+          color: THEME.text.muted,
+          align: 'right',
+          baseline: 'middle',
+        })
+      }
+    }
+
     r.roundRect(btn.x, btn.y, btn.w, btn.h, 10 * s, 'rgba(79,209,176,0.5)')
     r.roundRect(btn.x + 1, btn.y + 1, btn.w - 2, btn.h - 2, 9 * s, 'rgba(79,209,176,0.09)')
 
-    // 第一相没打完时，给一个呼吸提示，新玩家不用猜该点哪
-    if (sect.stages[0] && !sect.stages[0].cleared) {
+    // 第一相没打完时，按钮内加一行呼吸副标题，别在按钮外挤一行
+    const needGuide = sect.stages[0] && !sect.stages[0].cleared
+    if (needGuide) {
       const pulse = 0.5 + 0.5 * Math.sin(time * 0.0026)
-      r.text('从这里开始', btn.x + btn.w / 2, btn.y - 15 * s, {
-        size: 11 * s,
-        color: `rgba(123,240,208,${(0.35 + pulse * 0.5).toFixed(2)})`,
+      r.text('从这里开始', btn.x + btn.w / 2, btn.y + btn.h * 0.74, {
+        size: 9.5 * s,
+        color: `rgba(123,240,208,${(0.3 + pulse * 0.45).toFixed(2)})`,
         align: 'center',
         baseline: 'middle',
       })
     }
-    r.text('推演因果', btn.x + btn.w / 2, btn.y + btn.h / 2, {
+    r.text('推演因果', btn.x + btn.w / 2, needGuide ? btn.y + btn.h * 0.38 : btn.y + btn.h / 2, {
       size: 16 * s,
       color: THEME.ling.bright,
       weight: 500,
@@ -793,6 +860,97 @@ export function createHomeScene(
         baseline: 'middle',
       })
     }
+
+    if (checkinOpen && checkinBtn && !offline) {
+      const cardW = 300 * s
+      const cardH = 292 * s
+      const ckx = W / 2 - cardW / 2
+      const cky = H / 2 - cardH / 2
+      const day = checkinDay(sect)
+
+      r.rect(0, 0, W, H, 'rgba(8,10,14,0.85)')
+      r.roundRect(ckx, cky, cardW, cardH, 14 * s, THEME.bg.surface)
+
+      r.text('每日签到', W / 2, cky + 40 * s, {
+        size: 17 * s,
+        color: THEME.text.primary,
+        weight: 500,
+        align: 'center',
+        baseline: 'middle',
+      })
+      r.text(`连续修行第 ${day} 天`, W / 2, cky + 66 * s, {
+        size: 11.5 * s,
+        color: THEME.text.muted,
+        align: 'center',
+        baseline: 'middle',
+      })
+
+      const cellW = 36 * s
+      const cellGap = 4 * s
+      const totalW = cellW * 7 + cellGap * 6
+      const gx0 = W / 2 - totalW / 2
+      const gy = cky + 92 * s
+
+      CHECKIN_REWARDS.forEach((rw, i) => {
+        const d = i + 1
+        const past = d < day
+        const today = d === day
+        const x = gx0 + i * (cellW + cellGap)
+        r.roundRect(x, gy, cellW, 66 * s, 8 * s, today ? 'rgba(123,240,208,0.18)' : THEME.bg.raised)
+        if (today) {
+          r.ctx.strokeStyle = 'rgba(123,240,208,0.7)'
+          r.ctx.lineWidth = 1
+          r.ctx.beginPath()
+          r.ctx.roundRect?.(x + 0.5, gy + 0.5, cellW - 1, 66 * s - 1, 8 * s)
+          r.ctx.stroke()
+        }
+        r.text(String(d), x + cellW / 2, gy + 14 * s, {
+          size: 10 * s,
+          color: today ? THEME.ling.bright : THEME.text.muted,
+          align: 'center',
+          baseline: 'middle',
+        })
+        r.text(String(rw.insight), x + cellW / 2, gy + 37 * s, {
+          size: 13 * s,
+          color: today ? THEME.text.gold : past ? THEME.text.muted : THEME.text.secondary,
+          weight: today ? 500 : 400,
+          align: 'center',
+          baseline: 'middle',
+        })
+        r.text('修为', x + cellW / 2, gy + 53 * s, {
+          size: 8.5 * s,
+          color: THEME.text.muted,
+          align: 'center',
+          baseline: 'middle',
+        })
+        if (past) {
+          r.text('已领', x + cellW / 2, gy + 60 * s, {
+            size: 8 * s,
+            color: THEME.ling.dim,
+            align: 'center',
+            baseline: 'middle',
+          })
+        }
+      })
+
+      const todayRw = CHECKIN_REWARDS[day - 1]
+      const extra = todayRw.cores > 0 ? `灵石 +${todayRw.stones} · 机关核 +${todayRw.cores}` : `灵石 +${todayRw.stones}`
+      r.text(extra, W / 2, gy + 84 * s, {
+        size: 11 * s,
+        color: THEME.text.secondary,
+        align: 'center',
+        baseline: 'middle',
+      })
+
+      r.roundRect(checkinBtn.x, checkinBtn.y, checkinBtn.w, checkinBtn.h, 10 * s, 'rgba(79,209,176,0.5)')
+      r.text('领取今日奖励', checkinBtn.x + checkinBtn.w / 2, checkinBtn.y + checkinBtn.h / 2, {
+        size: 15 * s,
+        color: THEME.ling.bright,
+        weight: 500,
+        align: 'center',
+        baseline: 'middle',
+      })
+    }
   }
 
   rebuild()
@@ -809,6 +967,12 @@ export function createHomeScene(
       },
       get stageNodes() {
         return stageNodes
+      },
+      get checkinEntry() {
+        return checkinEntry
+      },
+      get checkinBtn() {
+        return checkinBtn
       },
       get actionBtn() {
         return actionBtn

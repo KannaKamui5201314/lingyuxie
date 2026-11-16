@@ -51,6 +51,33 @@ await page.screenshot({ path: 'shots/02-chapter.png' })
 await page.waitForTimeout(1600)
 await page.screenshot({ path: 'shots/03-home-sect.png' })
 
+// 签到
+const ckEntry = await page.evaluate(() => {
+  const n = window.__LYX?.checkinEntry
+  return n ? { x: n.x + n.w / 2, y: n.y + n.h / 2 } : null
+})
+if (ckEntry) {
+  await page.mouse.click(ckEntry.x, ckEntry.y)
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: 'shots/03b-checkin.png' })
+  const ckBtn = await page.evaluate(() => {
+    const n = window.__LYX?.checkinBtn
+    return n ? { x: n.x + n.w / 2, y: n.y + n.h / 2 } : null
+  })
+  if (ckBtn) {
+    await page.mouse.click(ckBtn.x, ckBtn.y)
+    await page.waitForTimeout(500)
+    await page.screenshot({ path: 'shots/03c-checkin-done.png' })
+  }
+  const ckState = await page.evaluate(() => ({
+    insight: window.__SECT.insight,
+    stones: window.__SECT.stones,
+    lastDate: window.__SECT.checkin.lastDate,
+    streak: window.__SECT.checkin.streak,
+  }))
+  console.log('签到后', JSON.stringify(ckState))
+}
+
 const nav = await page.evaluate(() => window.__LYX.navCells.map((n) => ({ x: n.x + n.w / 2, y: n.y + n.h / 2 })))
 const clickNav = async (i) => {
   await page.mouse.click(nav[i].x, nav[i].y)
