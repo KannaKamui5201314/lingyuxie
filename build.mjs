@@ -14,7 +14,7 @@ const gameJson = {
 
 const projectConfig = {
   appid: APPID,
-  projectname: 'lingyuxie',
+  projectname: '灵与械',
   compileType: 'game',
   libVersion: 'latest',
   setting: {
