@@ -62,6 +62,9 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
   let endSoundPlayed = false
   const shown = new Map<string, { hp: number; shield: number }>()
   const flash = new Map<string, number>()
+  /** 出招冲撞：1 → 0 衰减，驱动卡片位移 */
+  const lunge = new Map<string, number>()
+  let hitFlash = 0
 
   const root = node({ dir: 'column' })
   const topBar = node({ dir: 'row', h: 44 * s, pad: [0, 18 * s], align: 'center', justify: 'between' })
@@ -107,6 +110,8 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
     battle = createBattle(battleSeed, cloneUnit(playerUnit), cloneUnit(enemyUnit))
     shown.clear()
     flash.clear()
+    lunge.clear()
+    hitFlash = 0
     floats = []
     shake = 0
     timer = 0
@@ -172,12 +177,14 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
       else audio.play('tap', 0.55)
     }
 
+    lunge.set(actor.id, 1)
     for (const u of battle.units) {
       const b = before.get(u.id)!
       const dmg = b.hp - u.hp
       if (dmg > 0) {
         spawnFloat(u, `-${dmg}`, THEME.state.hp)
         flash.set(u.id, 1)
+        hitFlash = 1
         if (u.side === 'ling') shake = 7
       } else if (dmg < 0) {
         spawnFloat(u, `+${-dmg}`, THEME.ling.bright)
@@ -232,7 +239,10 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
   function drawCard(u: Unit, card: LayoutNode, side: Side) {
     const st = shown.get(u.id)!
     const accent = side === 'ling' ? THEME.ling : THEME.xie
-    const x = card.x
+    // 冲撞位移：灵方往右、械方往左，速度曲线用平方让它起步快、回落慢
+    const lg = lunge.get(u.id) ?? 0
+    const push = lg * 13 * s * (side === 'ling' ? 1 : -1)
+    const x = card.x + push
     const y = card.y
     const w = card.w
     const h = card.h
@@ -428,10 +438,16 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
       st.shield += (u.shield - st.shield) * Math.min(1, dt / 90)
     }
     if (shake > 0.2) shake *= Math.pow(0.9, dt / 16)
+    if (hitFlash > 0.01) hitFlash = Math.max(0, hitFlash - dt / 110)
     for (const e of Array.from(flash)) {
       const next = e[1] - dt / 200
       if (next <= 0) flash.delete(e[0])
       else flash.set(e[0], next)
+    }
+    for (const e of Array.from(lunge)) {
+      const next = e[1] - dt / 320
+      if (next <= 0) lunge.delete(e[0])
+      else lunge.set(e[0], next)
     }
 
     r.clear(THEME.bg.base)
@@ -597,6 +613,13 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
     }
 
     ctx.restore()
+
+    if (hitFlash > 0.01) {
+      ctx.globalAlpha = hitFlash * 0.06
+      ctx.fillStyle = '#FFFFFF'
+      ctx.fillRect(0, 0, W, H)
+      ctx.globalAlpha = 1
+    }
   }
 
   reset()
