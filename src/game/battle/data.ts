@@ -3,7 +3,7 @@ import { Skill, Side, Unit } from './types'
 export const SKILLS: Record<string, Skill> = {
   jianqi: {
     id: 'jianqi',
-    name: '剑气',
+    name: '剑气诀',
     kind: 'attack',
     cost: { ling: 2 },
     cooldown: 0,
@@ -12,7 +12,7 @@ export const SKILLS: Record<string, Skill> = {
   },
   lingdun: {
     id: 'lingdun',
-    name: '灵盾',
+    name: '灵盾术',
     kind: 'shield',
     cost: { ling: 3 },
     cooldown: 3,
@@ -21,16 +21,34 @@ export const SKILLS: Record<string, Skill> = {
   },
   liaoshang: {
     id: 'liaoshang',
-    name: '疗伤',
+    name: '回春法',
     kind: 'heal',
     cost: { ling: 4 },
     cooldown: 4,
     power: 34,
     desc: '运转周天，回复气血',
   },
+  yujian: {
+    id: 'yujian',
+    name: '御剑术',
+    kind: 'attack',
+    cost: { ling: 4 },
+    cooldown: 2,
+    power: 1.95,
+    desc: '剑随心动，破防一击',
+  },
+  lingxie: {
+    id: 'lingxie',
+    name: '灵械共鸣',
+    kind: 'buff',
+    cost: { ling: 3, energy: 3 },
+    cooldown: 4,
+    power: 1.45,
+    desc: '以灵驱械，两套资源互通',
+  },
   paoji: {
     id: 'paoji',
-    name: '炮击',
+    name: '青铜炮',
     kind: 'attack',
     cost: { energy: 4 },
     cooldown: 0,
@@ -39,7 +57,7 @@ export const SKILLS: Record<string, Skill> = {
   },
   guozai: {
     id: 'guozai',
-    name: '过载',
+    name: '过载核心',
     kind: 'buff',
     cost: { energy: 2 },
     cooldown: 3,
@@ -48,7 +66,7 @@ export const SKILLS: Record<string, Skill> = {
   },
   zhuangjia: {
     id: 'zhuangjia',
-    name: '装甲',
+    name: '复合装甲',
     kind: 'shield',
     cost: { energy: 2 },
     cooldown: 3,

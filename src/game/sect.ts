@@ -1,3 +1,6 @@
+import { SKILLS } from './battle/data'
+import { Unit } from './battle/types'
+
 export type Path = 'ling' | 'xie' | 'both'
 
 export interface Disciple {
@@ -79,4 +82,69 @@ export function balanceOf(sect: Sect): number {
   }
   const total = ling + xie
   return total > 0 ? ling / total : 0.5
+}
+
+/** 弟子 + 已学功法 → 战斗单位。学了什么，场上就有什么技能。 */
+export function makePlayerUnit(d: Disciple, sect: Sect, seed: number): Unit {
+  const lingSkills = sect.arts.filter((a) => a.learned && a.path !== 'xie').map((a) => a.id)
+  const xieSkills = sect.machines.filter((m) => m.built).map((m) => m.id)
+
+  let pool: string[]
+  if (d.path === 'ling') pool = lingSkills
+  else if (d.path === 'xie') pool = xieSkills
+  else pool = [...lingSkills, ...xieSkills]
+
+  const skills = Array.from(new Set(pool))
+    .filter((id) => SKILLS[id])
+    .slice(0, 3)
+
+  const hp = 88 + Math.round(d.power * 1.15)
+  return {
+    id: `p-${d.id}`,
+    name: d.name,
+    side: 'ling',
+    hp,
+    maxHp: hp,
+    ling: 6,
+    maxLing: 10,
+    energy: d.path === 'ling' ? 1 : 4,
+    maxEnergy: 10,
+    atk: 11 + Math.round(d.power * 0.24),
+    def: 4 + Math.round(d.power * 0.07),
+    speed: 10 + Math.round(d.power * 0.05) + (seed % 2),
+    shield: 0,
+    buff: 1,
+    skills,
+    cd: {},
+  }
+}
+
+/** 敌人强度跟随出战弟子战力浮动 */
+export function makeEnemyUnit(playerPower: number): Unit {
+  const tier = Math.max(0, Math.floor((playerPower - 28) / 12))
+  const hp = 118 + tier * 16
+  return {
+    id: 'e-golem',
+    name: tier >= 2 ? '游猎机傀' : tier >= 1 ? '重装机傀' : '青铜机傀',
+    side: 'xie',
+    hp,
+    maxHp: hp,
+    ling: 0,
+    maxLing: 10,
+    energy: 4,
+    maxEnergy: 10,
+    atk: 12 + tier * 1.4,
+    def: 8 + tier,
+    speed: 8 + tier * 0.6,
+    shield: 0,
+    buff: 1,
+    skills: ['paoji', 'guozai', 'zhuangjia'],
+    cd: {},
+  }
+}
+
+export function rewardFor(win: boolean, turns: number): { insight: number; stones: number; cores: number } {
+  if (!win) return { insight: 6, stones: 12, cores: 0 }
+  const bonus = Math.max(0, 10 - turns)
+  return { insight: 16 + bonus, stones: 40 + bonus * 4, cores: 1 }
 }

@@ -6,6 +6,7 @@ export interface TextStyle {
   baseline?: CanvasTextBaseline
   family?: string
   lineHeight?: number
+  maxWidth?: number
 }
 
 const FONT_STACK = '"PingFang SC","Hiragino Sans GB","Microsoft YaHei",-apple-system,sans-serif'
@@ -73,7 +74,8 @@ export class Renderer {
     ctx.fillStyle = style.color ?? '#E6E9EF'
     ctx.textAlign = style.align ?? 'left'
     ctx.textBaseline = style.baseline ?? 'alphabetic'
-    ctx.fillText(str, x, y)
+    if (style.maxWidth !== undefined) ctx.fillText(str, x, y, style.maxWidth)
+    else ctx.fillText(str, x, y)
   }
 
   /**

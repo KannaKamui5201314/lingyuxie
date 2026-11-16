@@ -1,11 +1,11 @@
 import { Action, BattleState, LogEntry, Skill, Unit } from './types'
-import { SKILLS, makeUnit } from './data'
+import { SKILLS } from './data'
 
 const LOG_LIMIT = 160
 
-export function createBattle(seed = 1): BattleState {
+export function createBattle(seed: number, player: Unit, enemy: Unit): BattleState {
   const s: BattleState = {
-    units: [makeUnit('monk', 'ling'), makeUnit('golem', 'xie')],
+    units: [player, enemy],
     turn: 0,
     order: [],
     idx: 0,

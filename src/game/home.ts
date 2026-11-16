@@ -2,7 +2,7 @@ import { Platform } from '../core/platform'
 import { Renderer } from '../core/renderer'
 import { LayoutNode, layout, node } from '../core/layout'
 import { THEME, FONT } from '../ui/theme'
-import { Sect, balanceOf, pathLabel } from './sect'
+import { Sect, Disciple, balanceOf, pathLabel } from './sect'
 
 const TABS = ['山门', '弟子', '功法', '械库']
 
@@ -15,7 +15,13 @@ function fmt(n: number): string {
   return `${Math.floor(n / 1000)},${String(n % 1000).padStart(3, '0')}`
 }
 
-export function createHomeScene(p: Platform, r: Renderer, s: number, sect: Sect) {
+export function createHomeScene(
+  p: Platform,
+  r: Renderer,
+  s: number,
+  sect: Sect,
+  onSortie: (d: Disciple) => void,
+) {
   const W = p.width
   const H = p.height
   const rootH = H - p.safeTop - p.safeBottom
@@ -42,6 +48,13 @@ export function createHomeScene(p: Platform, r: Renderer, s: number, sect: Sect)
   let panelNodes: Record<string, LayoutNode> = {}
   let statCellNodes: LayoutNode[] = []
   let recentCellNodes: LayoutNode[] = []
+  let toastText = ''
+  let toastAt = 0
+
+  function toast(t: string) {
+    toastText = t
+    toastAt = Date.now()
+  }
 
   function buildSectPanel(): LayoutNode[] {
     const title = node({ h: 34 * s })
@@ -124,25 +137,31 @@ export function createHomeScene(p: Platform, r: Renderer, s: number, sect: Sect)
     layout(root, 0, p.safeTop, W, rootH)
   }
 
-  function tapped(x: number, y: number): boolean {
+  function tapped(x: number, y: number): void {
     for (let i = 0; i < navCells.length; i++) {
       if (hit(navCells[i], x, y)) {
         if (tab !== i) {
           tab = i
           rebuild()
         }
-        return false
+        return
       }
     }
 
     if (tab === 0) {
-      if (actionBtn && hit(actionBtn, x, y)) return true
-      return false
+      if (actionBtn && hit(actionBtn, x, y)) {
+        const d = sect.disciples[0]
+        if (d) onSortie(d)
+      }
+      return
     }
 
     for (let i = 0; i < cardNodes.length; i++) {
       if (!hit(cardNodes[i], x, y)) continue
-      if (tab === 2) {
+      if (tab === 1) {
+        const d = sect.disciples[i]
+        if (d) onSortie(d)
+      } else if (tab === 2) {
         const a = sect.arts[i]
         if (a && !a.learned && sect.insight >= a.cost) {
           a.learned = true
@@ -161,7 +180,6 @@ export function createHomeScene(p: Platform, r: Renderer, s: number, sect: Sect)
       }
       break
     }
-    return false
   }
 
   function drawTopBar() {
@@ -305,7 +323,7 @@ export function createHomeScene(p: Platform, r: Renderer, s: number, sect: Sect)
       })
 
       const tagW = 40 * s
-      const tagY = c.y + 40 * s
+      const tagY = c.y + 38 * s
       if (tagColor) {
         r.roundRect(c.x + 14 * s, tagY, tagW, 17 * s, 8.5 * s, d.path === 'ling' ? 'rgba(79,209,176,0.16)' : 'rgba(74,158,232,0.16)')
         r.text(pathLabel(d.path), c.x + 14 * s + tagW / 2, tagY + 8.5 * s, {
@@ -324,9 +342,14 @@ export function createHomeScene(p: Platform, r: Renderer, s: number, sect: Sect)
         })
       }
 
-      r.text(`战力 ${d.power}`, c.x + c.w - 14 * s, tagY + 8.5 * s, {
-        size: FONT.small * s,
+      r.text(`战力 ${d.power}`, c.x + 62 * s, tagY + 8.5 * s, {
+        size: 11 * s,
         color: THEME.text.gold,
+        baseline: 'middle',
+      })
+      r.text('出战 ›', c.x + c.w - 14 * s, tagY + 8.5 * s, {
+        size: 11 * s,
+        color: THEME.ling.bright,
         align: 'right',
         baseline: 'middle',
       })
@@ -464,6 +487,21 @@ export function createHomeScene(p: Platform, r: Renderer, s: number, sect: Sect)
     else if (tab === 2) drawArts()
     else drawMachines()
     drawNav(time)
+
+    const age = Date.now() - toastAt
+    if (toastText && age >= 0 && age < 2400) {
+      const a = Math.min(1, (2400 - age) / 300)
+      const ty = navBar.y - 48 * s
+      r.ctx.globalAlpha = a
+      r.roundRect(20 * s, ty, W - 40 * s, 36 * s, 9 * s, 'rgba(79,209,176,0.13)')
+      r.text(toastText, W / 2, ty + 18 * s, {
+        size: 12.5 * s,
+        color: THEME.ling.bright,
+        align: 'center',
+        baseline: 'middle',
+      })
+      r.ctx.globalAlpha = 1
+    }
   }
 
   rebuild()
@@ -484,5 +522,5 @@ export function createHomeScene(p: Platform, r: Renderer, s: number, sect: Sect)
     }
   }
 
-  return { render, tap: tapped }
+  return { render, tap: tapped, refresh: rebuild, toast }
 }

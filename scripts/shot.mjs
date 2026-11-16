@@ -34,7 +34,7 @@ const page = await browser.newPage({ viewport: { width: 390, height: 844 }, devi
 const errors = []
 page.on('pageerror', (e) => errors.push(String(e)))
 page.on('console', (m) => {
-  if (m.type() === 'error') errors.push(m.text())
+  if (m.type() === 'error' && !m.text().includes('404')) errors.push(m.text())
 })
 
 await page.goto(`http://127.0.0.1:${port}/preview.html`, { waitUntil: 'load' })
@@ -44,18 +44,19 @@ await page.screenshot({ path: 'shots/01-title.png' })
 await page.mouse.click(195, 620)
 await page.waitForTimeout(900)
 await page.screenshot({ path: 'shots/02-chapter.png' })
-
 await page.waitForTimeout(1600)
 await page.screenshot({ path: 'shots/03-home-sect.png' })
 
 const nav = await page.evaluate(() => window.__LYX.navCells.map((n) => ({ x: n.x + n.w / 2, y: n.y + n.h / 2 })))
+const clickNav = async (i) => {
+  await page.mouse.click(nav[i].x, nav[i].y)
+  await page.waitForTimeout(320)
+}
 
-await page.mouse.click(nav[1].x, nav[1].y)
-await page.waitForTimeout(350)
+await clickNav(1)
 await page.screenshot({ path: 'shots/04-home-disciples.png' })
 
-await page.mouse.click(nav[2].x, nav[2].y)
-await page.waitForTimeout(350)
+await clickNav(2)
 await page.screenshot({ path: 'shots/05-home-arts.png' })
 
 const artCard = await page.evaluate(() => {
@@ -68,30 +69,42 @@ if (artCard) {
   await page.screenshot({ path: 'shots/05b-arts-learned.png' })
 }
 
-await page.mouse.click(nav[3].x, nav[3].y)
-await page.waitForTimeout(350)
+await clickNav(3)
 await page.screenshot({ path: 'shots/06-home-machines.png' })
 
-await page.mouse.click(nav[0].x, nav[0].y)
-await page.waitForTimeout(350)
-
-const homeBtn = await page.evaluate(() => {
-  const n = window.__LYX?.actionBtn
+// 回弟子面板，让第一个弟子上阵
+await clickNav(1)
+const d0 = await page.evaluate(() => {
+  const n = window.__LYX?.cardNodes?.[0]
   return n ? { x: n.x + n.w / 2, y: n.y + n.h / 2 } : null
 })
-if (homeBtn) {
-  await page.mouse.click(homeBtn.x, homeBtn.y)
-  await page.waitForTimeout(700)
+if (d0) {
+  await page.mouse.click(d0.x, d0.y)
+  await page.waitForTimeout(750)
   await page.screenshot({ path: 'shots/07-battle.png' })
 
   const sk = await page.evaluate(() => {
-    const n = window.__BATTLE?.skillCells?.[0]
-    return n ? { x: n.x + n.w / 2, y: n.y + n.h / 2 } : null
+    const cells = window.__BATTLE?.skillCells || []
+    return cells.map((n) => ({ x: n.x + n.w / 2, y: n.y + n.h / 2 }))
   })
-  if (sk) {
-    await page.mouse.click(sk.x, sk.y)
+  if (sk.length) {
+    await page.mouse.click(sk[2].x, sk[2].y)
     await page.waitForTimeout(900)
     await page.screenshot({ path: 'shots/08-battle-acted.png' })
+  }
+
+  await page.evaluate(() => window.__BATTLE.win())
+  await page.waitForTimeout(600)
+  await page.screenshot({ path: 'shots/09-battle-win.png' })
+
+  const exit = await page.evaluate(() => {
+    const n = window.__BATTLE?.exitBtn
+    return n ? { x: n.x + n.w / 2, y: n.y + n.h / 2 } : null
+  })
+  if (exit) {
+    await page.mouse.click(exit.x, exit.y)
+    await page.waitForTimeout(500)
+    await page.screenshot({ path: 'shots/10-home-reward.png' })
   }
 }
 

@@ -4,8 +4,8 @@ import { LayoutNode, layout, node } from '../../core/layout'
 import { THEME, FONT } from '../../ui/theme'
 import { act, canUse, createBattle, currentActor } from './rules'
 import { chooseAction } from './ai'
-import { SKILLS } from './data'
-import { Action, BattleState, Side, Skill, Unit } from './types'
+import { SKILLS, makeUnit } from './data'
+import { Action, BattleState, LogEntry, Side, Skill, Unit } from './types'
 
 interface FloatText {
   x: number
@@ -27,11 +27,20 @@ function hpColor(ratio: number, side: Side): string {
   return side === 'ling' ? THEME.ling.base : THEME.xie.base
 }
 
+function cloneUnit(u: Unit): Unit {
+  return { ...u, cd: { ...u.cd }, skills: [...u.skills] }
+}
+
 export function createBattleScene(p: Platform, r: Renderer, s: number) {
   const W = p.width
   const H = p.height
 
-  let battle: BattleState = createBattle((Date.now() & 0xffff) || 7)
+  let playerUnit: Unit = makeUnit('monk', 'ling')
+  let enemyUnit: Unit = makeUnit('golem', 'xie')
+  let onEnd: ((win: boolean, turns: number) => void) | null = null
+
+  let battleSeed = (Date.now() & 0xffff) || 7
+  let battle: BattleState = createBattle(battleSeed, cloneUnit(playerUnit), cloneUnit(enemyUnit))
   let floats: FloatText[] = []
   let phase: 'input' | 'enemy' | 'over' = 'input'
   let timer = 0
@@ -45,11 +54,12 @@ export function createBattleScene(p: Platform, r: Renderer, s: number) {
   const orderCell = node({ h: 20 * s })
   topBar.children = [turnCell, orderCell]
 
-  const stage = node({ dir: 'column', grow: 1, pad: [16 * s, 16 * s], gap: 12 * s })
+  const stage = node({ dir: 'column', grow: 1, pad: [14 * s, 16 * s], gap: 10 * s })
   const enemyCard = node({ dir: 'column', h: 106 * s })
-  const spacer = node({ grow: 1 })
+  const powerCell = node({ h: 50 * s })
+  const logCell = node({ dir: 'column', grow: 1 })
   const allyCard = node({ dir: 'column', h: 118 * s })
-  stage.children = [enemyCard, spacer, allyCard]
+  stage.children = [enemyCard, powerCell, logCell, allyCard]
 
   const actionBar = node({ dir: 'column', h: 134 * s, pad: [0, 16 * s, 8 * s], gap: 8 * s })
   const skillRow = node({ dir: 'row', h: 74 * s, gap: 8 * s })
@@ -60,11 +70,15 @@ export function createBattleScene(p: Platform, r: Renderer, s: number) {
 
   const endPanel = node({ dir: 'column', h: 120 * s })
   const retryBtn = node({ h: 48 * s })
+  const exitBtn = node({ h: 48 * s })
   void endPanel
 
   root.children = [topBar, stage, actionBar]
   layout(root, 0, p.safeTop, W, H - p.safeTop - p.safeBottom)
-  layout(retryBtn, W / 2 - 90 * s, H / 2 + 30 * s, 180 * s, 48 * s)
+  const endBtnW = 146 * s
+  const endBtnGap = 12 * s
+  layout(retryBtn, W / 2 - endBtnW - endBtnGap / 2, H / 2 + 32 * s, endBtnW, 48 * s)
+  layout(exitBtn, W / 2 + endBtnGap / 2, H / 2 + 32 * s, endBtnW, 48 * s)
 
   function syncShown() {
     for (const u of battle.units) {
@@ -72,8 +86,10 @@ export function createBattleScene(p: Platform, r: Renderer, s: number) {
     }
   }
 
-  function reset() {
-    battle = createBattle((Date.now() & 0xffff) || 7)
+  function reset(nextSeed?: number) {
+    // 再战时换 seed，否则确定性战斗会完全重演
+    battleSeed = nextSeed !== undefined ? (nextSeed >>> 0) || 1 : (Math.imul(battleSeed, 1103515245) + 12345) >>> 0
+    battle = createBattle(battleSeed, cloneUnit(playerUnit), cloneUnit(enemyUnit))
     shown.clear()
     floats = []
     shake = 0
@@ -81,6 +97,13 @@ export function createBattleScene(p: Platform, r: Renderer, s: number) {
     phase = 'input'
     syncShown()
     afterAction()
+  }
+
+  function setup(player: Unit, enemy: Unit, cb: (win: boolean, turns: number) => void, seed: number) {
+    playerUnit = cloneUnit(player)
+    enemyUnit = cloneUnit(enemy)
+    onEnd = cb
+    reset(seed)
   }
 
   function spawnFloat(u: Unit, text: string, color: string) {
@@ -135,7 +158,11 @@ export function createBattleScene(p: Platform, r: Renderer, s: number) {
 
   function tap(x: number, y: number) {
     if (battle.over || phase === 'over') {
-      if (hit(retryBtn, x, y)) reset()
+      if (hit(retryBtn, x, y)) {
+        reset()
+      } else if (hit(exitBtn, x, y)) {
+        onEnd?.(battle.winner === 'ling', battle.turn)
+      }
       return
     }
     if (phase !== 'input') return
@@ -275,6 +302,19 @@ export function createBattleScene(p: Platform, r: Renderer, s: number) {
       }
 
       const cd = actor ? actor.cd[sk.id] ?? 0 : 0
+      if (cd > 0) {
+        // 冷却中只显示剩余回合，不叠技能名，避免两层文字糊在一起
+        r.roundRect(cell.x, cell.y, cell.w, cell.h, 10 * s, 'rgba(11,14,19,0.86)')
+        r.text(String(cd), cell.x + cell.w / 2, cell.y + cell.h / 2, {
+          size: 21 * s,
+          color: THEME.text.secondary,
+          weight: 500,
+          align: 'center',
+          baseline: 'middle',
+        })
+        continue
+      }
+
       r.text(sk.name, cell.x + cell.w / 2, cell.y + cell.h * 0.38, {
         size: 15 * s,
         color: usable ? THEME.text.primary : THEME.text.muted,
@@ -291,18 +331,18 @@ export function createBattleScene(p: Platform, r: Renderer, s: number) {
         align: 'center',
         baseline: 'middle',
       })
-
-      if (cd > 0) {
-        r.roundRect(cell.x, cell.y, cell.w, cell.h, 10 * s, 'rgba(11,14,19,0.62)')
-        r.text(String(cd), cell.x + cell.w / 2, cell.y + cell.h / 2, {
-          size: 20 * s,
-          color: THEME.text.secondary,
-          weight: 500,
-          align: 'center',
-          baseline: 'middle',
-        })
-      }
     }
+  }
+
+  function logLine(e: LogEntry): string {
+    const nameOf = (id?: string) => (id ? battle.units.find((u) => u.id === id)?.name ?? '?' : '')
+    const actor = nameOf(e.actor)
+    const skill = e.skill ? SKILLS[e.skill]?.name ?? '' : ''
+    if (e.damage !== undefined && e.damage > 0) return `${actor} · ${skill} → ${nameOf(e.target)}  -${e.damage}`
+    if (e.heal !== undefined) return e.heal > 0 ? `${actor} · ${skill}  +${e.heal}` : `${actor} · ${skill} · 气血已满`
+    if (e.shield !== undefined) return `${actor} · ${skill}  盾 +${e.shield}`
+    if (e.note) return `${actor} · ${e.note}`
+    return `${actor} · ${skill}`
   }
 
   function render(time: number) {
@@ -347,7 +387,7 @@ export function createBattleScene(p: Platform, r: Renderer, s: number) {
     drawCard(ally, allyCard, 'ling')
 
     // 中央「势」：左灵右械，条越短代表那一方越危险
-    const mid = (enemyCard.y + enemyCard.h + allyCard.y) / 2
+    const mid = powerCell.y + 15 * s
     const barW = 200 * s
     const barH = 5 * s
     const cx = W / 2
@@ -380,11 +420,27 @@ export function createBattleScene(p: Platform, r: Renderer, s: number) {
 
     const diff = lr - xr
     const verdict = Math.abs(diff) < 0.15 ? '势均力敌' : diff > 0 ? '灵息尚盛' : '铁流压境'
-    r.text(verdict, cx, mid + 26 * s, {
+    r.text(verdict, cx, mid + 24 * s, {
       size: FONT.tiny * s,
       color: Math.abs(diff) < 0.15 ? THEME.text.muted : diff > 0 ? THEME.ling.dim : THEME.xie.dim,
       align: 'center',
       baseline: 'middle',
+    })
+
+    // 战斗记录：时间线样式，填满中段空白，也方便回看上一回合发生了什么
+    r.rect(logCell.x, logCell.y + 2 * s, 1, Math.max(0, logCell.h - 4 * s), 'rgba(42,51,65,0.9)')
+    const lh = 21 * s
+    const maxLines = Math.max(1, Math.floor((logCell.h - 6 * s) / lh))
+    const lines = battle.log.slice(-maxLines)
+    // 底部留出 58px 作为飘字区，避免记录文字和伤害数字重叠
+    const startY = logCell.y + logCell.h - 58 * s - lines.length * lh
+    lines.forEach((e, i) => {
+      r.text(logLine(e), logCell.x + 12 * s, startY + i * lh + lh / 2, {
+        size: 11.5 * s,
+        color: i === lines.length - 1 ? THEME.text.secondary : THEME.text.muted,
+        baseline: 'middle',
+        maxWidth: logCell.w - 18 * s,
+      })
     })
 
     // 飘字
@@ -440,10 +496,17 @@ export function createBattleScene(p: Platform, r: Renderer, s: number) {
         baseline: 'middle',
       })
       r.roundRect(retryBtn.x, retryBtn.y, retryBtn.w, retryBtn.h, 10 * s, 'rgba(79,209,176,0.5)')
-      r.text('再战一场', retryBtn.x + retryBtn.w / 2, retryBtn.y + retryBtn.h / 2, {
-        size: 16 * s,
+      r.text('再战', retryBtn.x + retryBtn.w / 2, retryBtn.y + retryBtn.h / 2, {
+        size: 15 * s,
         color: THEME.ling.bright,
         weight: 500,
+        align: 'center',
+        baseline: 'middle',
+      })
+      r.roundRect(exitBtn.x, exitBtn.y, exitBtn.w, exitBtn.h, 10 * s, THEME.bg.raised)
+      r.text('回山门', exitBtn.x + exitBtn.w / 2, exitBtn.y + exitBtn.h / 2, {
+        size: 15 * s,
+        color: THEME.text.secondary,
         align: 'center',
         baseline: 'middle',
       })
@@ -455,8 +518,23 @@ export function createBattleScene(p: Platform, r: Renderer, s: number) {
   reset()
 
   if (!p.isWechat) {
-    ;(globalThis as any).__BATTLE = { skillCells, chargeBtn, retryBtn, get phase() { return phase } }
+    ;(globalThis as any).__BATTLE = {
+      skillCells,
+      chargeBtn,
+      retryBtn,
+      exitBtn,
+      get phase() {
+        return phase
+      },
+      /** 调试用：直接判定胜利，用于验证结算与奖励回流 */
+      win() {
+        const foe = battle.units.find((u) => u.side === 'xie')
+        if (foe) foe.hp = 0
+        battle.over = true
+        battle.winner = 'ling'
+      },
+    }
   }
 
-  return { render, tap, reset }
+  return { render, tap, reset, setup }
 }

@@ -6,7 +6,7 @@ import { THEME, scaleFor } from './ui/theme'
 import { renderTitle, renderChapter } from './game/title'
 import { createHomeScene } from './game/home'
 import { createBattleScene } from './game/battle/scene'
-import { createSect } from './game/sect'
+import { createSect, makeEnemyUnit, makePlayerUnit, rewardFor, Disciple } from './game/sect'
 
 const p = createPlatform()
 const r = new Renderer(p.ctx, p.width, p.height)
@@ -20,8 +20,34 @@ let chapterAt = 0
 let homeAt = 0
 
 const sect = createSect()
-const home = createHomeScene(p, r, s, sect)
+const home = createHomeScene(p, r, s, sect, startBattle)
 const battle = createBattleScene(p, r, s)
+
+function startBattle(d: Disciple) {
+  const player = makePlayerUnit(d, sect, sect.insight)
+  const enemy = makeEnemyUnit(d.power)
+  const seed = (Date.now() & 0xffff) || 7
+  battle.setup(
+    player,
+    enemy,
+    (win, turns) => {
+      const rw = rewardFor(win, turns)
+      sect.insight += rw.insight
+      sect.stones += rw.stones
+      sect.cores += rw.cores
+      home.refresh()
+      home.toast(
+        win
+          ? `胜 · 修为 +${rw.insight} 灵石 +${rw.stones}${rw.cores ? ' 机关核 +' + rw.cores : ''}`
+          : `败 · 修为 +${rw.insight} 灵石 +${rw.stones}`,
+      )
+      phase = 'home'
+    },
+    seed,
+  )
+  phase = 'battle'
+  p.vibrate(12)
+}
 
 const stars = Array.from({ length: 72 }, (_, i) => ({
   x: Renderer.rand(i * 3.17) * p.width,
@@ -48,10 +74,7 @@ input.onTap((e) => {
     return
   }
   if (phase === 'home') {
-    if (home.tap(e.x, e.y)) {
-      phase = 'battle'
-      p.vibrate(12)
-    }
+    home.tap(e.x, e.y)
     return
   }
   if (phase === 'battle') {

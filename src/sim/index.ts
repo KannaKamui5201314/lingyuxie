@@ -1,12 +1,12 @@
 import { act, createBattle, currentActor } from '../game/battle/rules'
 import { chooseAction } from '../game/battle/ai'
-import { SKILLS } from '../game/battle/data'
+import { SKILLS, makeUnit } from '../game/battle/data'
 import { BattleState } from '../game/battle/types'
 
 declare const process: { argv: string[]; exit(code?: number): never }
 
 export function runBattle(seed: number, maxSteps = 400): BattleState {
-  const s = createBattle(seed)
+  const s = createBattle(seed, makeUnit('monk', 'ling'), makeUnit('golem', 'xie'))
   let guard = 0
   while (!s.over && guard++ < maxSteps) {
     const actor = currentActor(s)
@@ -51,7 +51,7 @@ const pct = (a: number, n: number) => ((a / n) * 100).toFixed(2) + '%'
 const mode = process.argv[2]
 
 if (mode === 'trace') {
-  const s = createBattle(7919)
+  const s = createBattle(7919, makeUnit('monk', 'ling'), makeUnit('golem', 'xie'))
   let g = 0
   while (!s.over && g++ < 80) {
     const a = currentActor(s)!
