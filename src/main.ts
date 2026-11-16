@@ -112,6 +112,11 @@ function startBattle(d: Disciple, stage: Stage) {
     },
     seed,
     Math.max(0, sect.stages.indexOf(stage)),
+    () => {
+      home.goHome()
+      home.toast('已退回山门')
+      phase = 'home'
+    },
   )
   phase = 'battle'
   p.vibrate(12)

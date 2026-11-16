@@ -62,6 +62,7 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
   let playerUnit: Unit = makeUnit('monk', 'ling')
   let enemyUnit: Unit = makeUnit('golem', 'xie')
   let onEnd: ((win: boolean, turns: number) => void) | null = null
+  let onRetreat: (() => void) | null = null
 
   let battleSeed = (Date.now() & 0xffff) || 7
   let battleStage = 0
@@ -81,9 +82,10 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
 
   const root = node({ dir: 'column' })
   const topBar = node({ dir: 'row', h: 44 * s, pad: [0, 18 * s], align: 'center', justify: 'between' })
+  const backBtn = node({ w: 56 * s, h: 26 * s })
   const turnCell = node({ h: 20 * s })
   const orderCell = node({ h: 20 * s })
-  topBar.children = [turnCell, orderCell]
+  topBar.children = [backBtn, turnCell, orderCell]
 
   const stage = node({ dir: 'column', grow: 1, pad: [14 * s, 16 * s], gap: 10 * s })
   const enemyCard = node({ dir: 'column', h: 152 * s })
@@ -135,10 +137,18 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
     afterAction()
   }
 
-  function setup(player: Unit, enemy: Unit, cb: (win: boolean, turns: number) => void, seed: number, stageIndex = 0) {
+  function setup(
+    player: Unit,
+    enemy: Unit,
+    cb: (win: boolean, turns: number) => void,
+    seed: number,
+    stageIndex = 0,
+    retreatCb?: () => void,
+  ) {
     playerUnit = cloneUnit(player)
     enemyUnit = cloneUnit(enemy)
     onEnd = cb
+    onRetreat = retreatCb ?? null
     battleStage = stageIndex
     reset(seed)
   }
@@ -223,6 +233,13 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
   }
 
   function tap(x: number, y: number) {
+    // 撤退：战斗未结束时才生效，不结算奖励
+    if (!battle.over && phase !== 'over' && hit(backBtn, x, y)) {
+      p.vibrate(10)
+      audio.play('tap', 0.5)
+      onRetreat?.()
+      return
+    }
     if (battle.over || phase === 'over') {
       if (hit(retryBtn, x, y)) {
         reset()
@@ -489,6 +506,12 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
 
     // 顶部
     const actor = currentActor(battle)
+    const canRetreat = !battle.over && phase !== 'over'
+    r.text('‹ 撤退', backBtn.x, backBtn.y + backBtn.h / 2, {
+      size: 13 * s,
+      color: canRetreat ? THEME.text.secondary : THEME.text.muted,
+      baseline: 'middle',
+    })
     r.text(`第 ${battle.turn} 回合`, turnCell.x, turnCell.y + turnCell.h / 2, {
       size: FONT.small * s,
       color: THEME.text.secondary,
@@ -752,6 +775,8 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
     ;(globalThis as any).__BATTLE = {
       skillCells,
       chargeBtn,
+      backBtn,
+      tap,
       retryBtn,
       exitBtn,
       get phase() {

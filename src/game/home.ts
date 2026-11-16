@@ -980,5 +980,11 @@ export function createHomeScene(
     }
   }
 
-  return { render, tap: tapped, refresh: rebuild, toast, showOffline }
+  function goHome() {
+    view = 'tabs'
+    tab = 0
+    rebuild()
+  }
+
+  return { render, tap: tapped, refresh: rebuild, toast, showOffline, goHome }
 }
