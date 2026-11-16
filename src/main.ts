@@ -28,10 +28,14 @@ const input = new Input(p.isWechat, p.canvas)
 const audio = new Audio(p.isWechat, p.assetBase)
 const assets = new Assets(p.isWechat, p.assetBase)
 assets.load('monk', 'art/monk.jpg')
-assets.load('foe', 'art/foe.jpg')
+assets.load('foe0', 'art/foe.jpg')
+assets.load('foe1', 'art/foe1.jpg')
+assets.load('foe2', 'art/foe2.jpg')
+assets.load('foe3', 'art/foe3.jpg')
 assets.load('scene0', 'art/scene0.jpg')
 assets.load('scene1', 'art/scene1.jpg')
 assets.load('scene2', 'art/scene2.jpg')
+assets.load('home-bg', 'art/home-bg.jpg')
 
 type Phase = 'title' | 'chapter' | 'home' | 'battle'
 let phase: Phase = 'title'
@@ -75,6 +79,7 @@ const home = createHomeScene(
     saveSect(p, sect)
   },
   audio,
+  assets,
 )
 const battle = createBattleScene(p, r, s, audio, assets)
 

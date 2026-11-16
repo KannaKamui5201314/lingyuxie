@@ -236,6 +236,7 @@ export function makePlayerUnit(d: Disciple, sect: Sect, seed: number): Unit {
   return {
     id: `p-${d.id}`,
     name: d.name,
+    art: 'monk',
     side: 'ling',
     hp,
     maxHp: hp,
@@ -260,10 +261,10 @@ export function makeEnemyUnit(playerPower: number, stageIndex = 0): Unit {
 
   // 四种敌人：越往后越难缠，而不是只涨数值
   const kinds = [
-    { name: '青铜机傀', hp: 118, atk: 12, def: 8, speed: 8, skills: ['paoji', 'guozai'] },
-    { name: '重装机傀', hp: 142, atk: 13, def: 12, speed: 6, skills: ['paoji', 'zhuangjia', 'guozai'] },
-    { name: '游猎机傀', hp: 112, atk: 15, def: 7, speed: 12, skills: ['paoji', 'guozai', 'zhuangjia'] },
-    { name: '虚空造物', hp: 150, atk: 14, def: 9, speed: 9, skills: ['xukong', 'paoji', 'guozai'] },
+    { name: '青铜机傀', art: 'foe0', hp: 118, atk: 12, def: 8, speed: 8, skills: ['paoji', 'guozai'] },
+    { name: '重装机傀', art: 'foe1', hp: 142, atk: 13, def: 12, speed: 6, skills: ['paoji', 'zhuangjia', 'guozai'] },
+    { name: '游猎机傀', art: 'foe2', hp: 112, atk: 15, def: 7, speed: 12, skills: ['paoji', 'guozai', 'zhuangjia'] },
+    { name: '虚空造物', art: 'foe3', hp: 150, atk: 14, def: 9, speed: 9, skills: ['xukong', 'paoji', 'guozai'] },
   ]
   const k = kinds[stage]
   const scale = 1 + tier * 0.11
@@ -272,6 +273,7 @@ export function makeEnemyUnit(playerPower: number, stageIndex = 0): Unit {
   return {
     id: 'e-foe',
     name: k.name,
+    art: k.art,
     side: 'xie',
     hp,
     maxHp: hp,

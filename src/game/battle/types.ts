@@ -14,6 +14,8 @@ export interface Skill {
 }
 
 export interface Unit {
+  /** 立绘资源键，缺省时按阵营取默认图 */
+  art?: string
   id: string
   name: string
   side: Side

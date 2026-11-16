@@ -1,5 +1,6 @@
 import { Platform } from '../core/platform'
 import { Audio } from '../core/audio'
+import { Assets } from '../core/assets'
 import { Renderer } from '../core/renderer'
 import { LayoutNode, layout, node } from '../core/layout'
 import { THEME, FONT } from '../ui/theme'
@@ -41,6 +42,7 @@ export function createHomeScene(
   onSortie: (d: Disciple, stage: Stage) => void,
   onDirty: () => void,
   audio: Audio,
+  assets: Assets,
 ) {
   const W = p.width
   const H = p.height
@@ -686,6 +688,27 @@ export function createHomeScene(
 
   function render(time: number) {
     r.clear(THEME.bg.base)
+
+    // 主界面背景：铺满内容区后压暗，卡片和文字浮在上面
+    const bg = assets.get('home-bg')
+    if (bg && bg.width > 0) {
+      const ctx = r.ctx
+      ctx.save()
+      ctx.globalAlpha = 0.5
+      const bx = 0
+      const by = topBar.y + topBar.h
+      const bw = W
+      const bh = navBar.y - by
+      const bs = Math.max(bw / bg.width, bh / bg.height)
+      const bdw = bg.width * bs
+      const bdh = bg.height * bs
+      ctx.drawImage(bg, bx + (bw - bdw) / 2, by + (bh - bdh) / 2, bdw, bdh)
+      ctx.restore()
+      ctx.globalAlpha = 0.55
+      ctx.fillStyle = THEME.bg.base
+      ctx.fillRect(bx, by, bw, bh)
+      ctx.globalAlpha = 1
+    }
     drawTopBar()
     if (view === 'stages') drawStages()
     else if (tab === 0) drawSectPanel(time)

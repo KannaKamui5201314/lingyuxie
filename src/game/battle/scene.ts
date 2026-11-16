@@ -279,7 +279,7 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
 
     r.roundRect(x, y, w, h, 12 * s, THEME.bg.surface)
 
-    const img = assets.get(side === 'ling' ? 'monk' : 'foe')
+    const img = assets.get(u.art ?? (side === 'ling' ? 'monk' : 'foe0'))
     const ctx = r.ctx
     ctx.save()
     clipRound(ctx, x, y, w, h, 12 * s)
