@@ -7,7 +7,8 @@
   "scripts": {
     "build": "node build.mjs",
     "dev": "node build.mjs --watch",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "sim": "esbuild src/sim/index.ts --bundle --platform=node --format=cjs --outfile=.tmp/sim.cjs --log-level=error && node .tmp/sim.cjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
