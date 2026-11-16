@@ -2,19 +2,27 @@ import { Platform } from '../core/platform'
 import { Renderer } from '../core/renderer'
 import { LayoutNode, layout, node } from '../core/layout'
 import { THEME, FONT } from '../ui/theme'
+import { Sect, balanceOf, pathLabel } from './sect'
 
-interface Stat {
-  label: string
-  pct: number
-  color: string
-  track: LayoutNode
-  value: LayoutNode
-  row: LayoutNode
+const TABS = ['山门', '弟子', '功法', '械库']
+
+function hit(n: LayoutNode, x: number, y: number): boolean {
+  return x >= n.x && x <= n.x + n.w && y >= n.y && y <= n.y + n.h
 }
 
-export function createHomeScene(p: Platform, r: Renderer, s: number) {
+function fmt(n: number): string {
+  if (n < 1000) return String(n)
+  return `${Math.floor(n / 1000)},${String(n % 1000).padStart(3, '0')}`
+}
+
+export function createHomeScene(p: Platform, r: Renderer, s: number, sect: Sect) {
   const W = p.width
   const H = p.height
+  const rootH = H - p.safeTop - p.safeBottom
+
+  let tab = 0
+  let cardNodes: LayoutNode[] = []
+  let actionBtn: LayoutNode | null = null
 
   const root = node({ dir: 'column' })
   const topBar = node({ dir: 'row', h: 56 * s, pad: [0, 18 * s], align: 'center' })
@@ -23,100 +31,243 @@ export function createHomeScene(p: Platform, r: Renderer, s: number) {
   resGroup.children = resCells
   topBar.children = [resGroup]
 
-  const body = node({ dir: 'column', grow: 1, pad: [24 * s, 20 * s], gap: 14 * s })
-  const titleBlock = node({ dir: 'column', gap: 7 * s, h: 57 * s })
-  const titleCell = node({ h: 32 * s })
-  const subCell = node({ h: 18 * s })
-  titleBlock.children = [titleCell, subCell]
-
-  const divider = node({ h: 1 })
-
-  const stats = node({ dir: 'column', gap: 13 * s, h: 61 * s })
-  const statRows: Stat[] = [
-    { label: '灵气', pct: 0.62, color: THEME.ling.base },
-    { label: '机关', pct: 0.38, color: THEME.xie.base },
-  ].map((d) => {
-    const row = node({ dir: 'row', h: 24 * s, align: 'center', gap: 10 * s })
-    const label = node({ w: 34 * s, h: 24 * s })
-    const track = node({ grow: 1, h: 7 * s })
-    const value = node({ w: 44 * s, h: 24 * s })
-    row.children = [label, track, value]
-    return { ...d, row, track, value }
-  })
-  stats.children = statRows.map((x) => x.row)
-
-  const spacer = node({ grow: 1 })
-
-  const btn = node({ h: 52 * s })
-
-  body.children = [titleBlock, divider, stats, spacer, btn]
+  const content = node({ dir: 'column', grow: 1, pad: [22 * s, 20 * s, 12 * s], gap: 12 * s })
 
   const navBar = node({ dir: 'row', h: 58 * s, align: 'center', justify: 'around' })
-  const navLabels = ['山门', '弟子', '功法', '械库']
-  const navCells = navLabels.map(() => node({ w: 64 * s, h: 40 * s }))
+  const navCells = TABS.map(() => node({ w: 70 * s, h: 42 * s }))
   navBar.children = navCells
 
-  root.children = [topBar, body, navBar]
-  layout(root, 0, p.safeTop, W, H - p.safeTop - p.safeBottom)
+  root.children = [topBar, content, navBar]
 
-  if (!p.isWechat) {
-    ;(globalThis as any).__LYX = { topBar, resGroup, resCells, body, stats, statRows, navBar, navCells, btn }
+  let panelNodes: Record<string, LayoutNode> = {}
+  let statCellNodes: LayoutNode[] = []
+  let recentCellNodes: LayoutNode[] = []
+
+  function buildSectPanel(): LayoutNode[] {
+    const title = node({ h: 34 * s })
+    const sub = node({ h: 18 * s })
+    const divider = node({ h: 1 })
+    const stats = node({ dir: 'row', h: 64 * s, gap: 10 * s })
+    const statCells = [0, 1, 2].map(() => node({ grow: 1, h: 64 * s }))
+    stats.children = statCells
+
+    const balRow = node({ dir: 'row', h: 26 * s, align: 'center', gap: 8 * s })
+    const balL = node({ w: 16 * s, h: 26 * s })
+    const balTrack = node({ grow: 1, h: 6 * s })
+    const balR = node({ w: 16 * s, h: 26 * s })
+    balRow.children = [balL, balTrack, balR]
+
+    const goalCell = node({ h: 58 * s })
+    const recentTitle = node({ h: 22 * s })
+    const recentList = node({ dir: 'column', gap: 8 * s, h: 3 * 21 * s + 2 * 8 * s }, [])
+    const recentCells: LayoutNode[] = []
+    for (let i = 0; i < 3; i++) {
+      const c = node({ h: 21 * s })
+      recentCells.push(c)
+      recentList.children!.push(c)
+    }
+
+    const spacer = node({ grow: 1 })
+    const btn = node({ h: 52 * s })
+    actionBtn = btn
+
+    const kids = [title, sub, divider, stats, balRow, goalCell, recentTitle, recentList, spacer, btn]
+    panelNodes = { title, sub, divider, balRow, balL, balTrack, balR, goalCell, recentTitle }
+    statCellNodes = statCells
+    recentCellNodes = recentCells
+    return kids
   }
 
-  const resTexts = ['灵石 1,240', '修为 86', '机关核 12']
+  function buildDisciplePanel(): LayoutNode[] {
+    const title = node({ h: 30 * s })
+    const rowH = 62 * s
+    const g = 9 * s
+    const list = node(
+      { dir: 'column', gap: g, h: rowH * sect.disciples.length + g * Math.max(0, sect.disciples.length - 1) },
+      [],
+    )
+    cardNodes = []
+    for (let i = 0; i < sect.disciples.length; i++) {
+      const c = node({ h: rowH })
+      cardNodes.push(c)
+      list.children!.push(c)
+    }
+    panelNodes = { title }
+    return [title, list]
+  }
 
-  function render(time: number) {
-    r.clear(THEME.bg.base)
+  function buildListPanel(kind: 'art' | 'machine'): LayoutNode[] {
+    const items = kind === 'art' ? sect.arts : sect.machines
+    const title = node({ h: 30 * s })
+    const rowH = 84 * s
+    const g = 10 * s
+    const list = node({ dir: 'column', gap: g, h: rowH * items.length + g * Math.max(0, items.length - 1) }, [])
+    cardNodes = []
+    for (let i = 0; i < items.length; i++) {
+      const c = node({ h: rowH })
+      cardNodes.push(c)
+      list.children!.push(c)
+    }
+    panelNodes = { title }
+    return [title, list]
+  }
 
-    // 顶栏
+  function rebuild() {
+    cardNodes = []
+    actionBtn = null
+    let kids: LayoutNode[]
+    if (tab === 0) kids = buildSectPanel()
+    else if (tab === 1) kids = buildDisciplePanel()
+    else if (tab === 2) kids = buildListPanel('art')
+    else kids = buildListPanel('machine')
+    content.children = kids
+    layout(root, 0, p.safeTop, W, rootH)
+  }
+
+  function tapped(x: number, y: number): boolean {
+    for (let i = 0; i < navCells.length; i++) {
+      if (hit(navCells[i], x, y)) {
+        if (tab !== i) {
+          tab = i
+          rebuild()
+        }
+        return false
+      }
+    }
+
+    if (tab === 0) {
+      if (actionBtn && hit(actionBtn, x, y)) return true
+      return false
+    }
+
+    for (let i = 0; i < cardNodes.length; i++) {
+      if (!hit(cardNodes[i], x, y)) continue
+      if (tab === 2) {
+        const a = sect.arts[i]
+        if (a && !a.learned && sect.insight >= a.cost) {
+          a.learned = true
+          sect.insight -= a.cost
+          p.vibrate(15)
+          rebuild()
+        }
+      } else if (tab === 3) {
+        const m = sect.machines[i]
+        if (m && !m.built && sect.stones >= m.cost) {
+          m.built = true
+          sect.stones -= m.cost
+          p.vibrate(15)
+          rebuild()
+        }
+      }
+      break
+    }
+    return false
+  }
+
+  function drawTopBar() {
     r.rect(0, 0, W, topBar.y + topBar.h, THEME.bg.surface)
     r.rect(0, topBar.y + topBar.h - 0.5, W, 0.5, THEME.bg.line)
-    resTexts.forEach((txt, i) => {
-      const c = resCells[i]
-      r.text(txt, c.x + 2, c.y + c.h / 2, {
+    const texts = [`灵石 ${fmt(sect.stones)}`, `修为 ${sect.insight}`, `机关核 ${sect.cores}`]
+    const colors = [THEME.text.gold, THEME.ling.bright, THEME.xie.bright]
+    resCells.forEach((c, i) => {
+      r.text(texts[i], c.x + 2, c.y + c.h / 2, {
         size: FONT.small * s,
-        color: i === 0 ? THEME.text.gold : THEME.text.secondary,
+        color: colors[i],
         baseline: 'middle',
       })
     })
+  }
 
-    // 标题
-    r.text('昆仑山门', titleCell.x, titleCell.y + titleCell.h / 2, {
+  function drawSectPanel() {
+    const { title, sub, divider, balRow, balL, balTrack, balR, goalCell, recentTitle } = panelNodes
+    const statCells = statCellNodes
+    const btn = actionBtn!
+
+    r.text('昆仑山门', title.x, title.y + title.h * 0.72, {
       size: 26 * s,
       color: THEME.text.primary,
       weight: 500,
-      baseline: 'middle',
+      baseline: 'alphabetic',
     })
-    r.text('第一幕 · 灵潮将至', subCell.x, subCell.y + subCell.h / 2, {
+    r.text('第一幕 · 灵潮将至', sub.x, sub.y + sub.h / 2, {
       size: FONT.small * s,
       color: THEME.text.muted,
       baseline: 'middle',
     })
-
     r.rect(divider.x, divider.y, divider.w * 0.16, 1, 'rgba(232,193,112,0.42)')
 
-    // 数值条
-    for (const st of statRows) {
-      const cyMid = st.row.y + st.row.h / 2
-      r.text(st.label, st.row.x, cyMid, {
-        size: FONT.small * s,
-        color: THEME.text.secondary,
+    const learnedArts = sect.arts.filter((a) => a.learned).length
+    const builtMachines = sect.machines.filter((m) => m.built).length
+    const statsData = [
+      { v: String(sect.disciples.length), l: '门下弟子', c: THEME.ling.bright },
+      { v: `${learnedArts}/${sect.arts.length}`, l: '已习功法', c: THEME.text.gold },
+      { v: `${builtMachines}/${sect.machines.length}`, l: '已造器械', c: THEME.xie.bright },
+    ]
+    statCells.forEach((c, i) => {
+      const d = statsData[i]
+      r.roundRect(c.x, c.y, c.w, c.h, 10 * s, THEME.bg.surface)
+      r.text(d.v, c.x + c.w / 2, c.y + c.h * 0.38, {
+        size: 20 * s,
+        color: d.c,
+        weight: 500,
+        align: 'center',
         baseline: 'middle',
       })
-      r.roundRect(st.track.x, st.track.y, st.track.w, st.track.h, st.track.h / 2, THEME.bg.raised)
-      const fillW = Math.max(st.track.h, st.track.w * st.pct)
-      r.roundRect(st.track.x, st.track.y, fillW, st.track.h, st.track.h / 2, st.color)
-      r.text(`${Math.round(st.pct * 100)}%`, st.value.x + st.value.w, cyMid, {
-        size: FONT.small * s,
-        color: THEME.text.secondary,
-        align: 'right',
+      r.text(d.l, c.x + c.w / 2, c.y + c.h * 0.74, {
+        size: FONT.tiny * s,
+        color: THEME.text.muted,
+        align: 'center',
         baseline: 'middle',
       })
-    }
+    })
 
-    // 主按钮：外描边 + 内填充
-    r.roundRect(btn.x, btn.y, btn.w, btn.h, 10 * s, 'rgba(79,209,176,0.55)')
-    r.roundRect(btn.x + 1, btn.y + 1, btn.w - 2, btn.h - 2, 9 * s, 'rgba(79,209,176,0.10)')
+    const lingRatio = balanceOf(sect)
+    const cyMid = balRow.y + balRow.h / 2
+    r.text('灵', balL.x + balL.w / 2, cyMid, {
+      size: FONT.tiny * s,
+      color: THEME.ling.base,
+      align: 'center',
+      baseline: 'middle',
+    })
+    r.text('械', balR.x + balR.w / 2, cyMid, {
+      size: FONT.tiny * s,
+      color: THEME.xie.base,
+      align: 'center',
+      baseline: 'middle',
+    })
+    r.roundRect(balTrack.x, balTrack.y, balTrack.w, balTrack.h, balTrack.h / 2, THEME.xie.dim)
+    const lw = Math.max(balTrack.h, balTrack.w * lingRatio)
+    r.roundRect(balTrack.x, balTrack.y, lw, balTrack.h, balTrack.h / 2, THEME.ling.base)
+
+    r.text('当前目标', goalCell.x, goalCell.y + 9 * s, {
+      size: 11 * s,
+      color: THEME.text.muted,
+      baseline: 'middle',
+    })
+    r.wrapText('稳固灵脉，探明昆仑地下的机关来源。', goalCell.x, goalCell.y + 24 * s, goalCell.w, {
+      size: 13 * s,
+      color: THEME.text.secondary,
+      lineHeight: 21 * s,
+    })
+
+    r.text('山门近况', recentTitle.x, recentTitle.y + recentTitle.h / 2, {
+      size: 11 * s,
+      color: THEME.text.muted,
+      baseline: 'middle',
+    })
+    const recents = ['后山灵脉三日前出现异响', '铁头自矿脉深处带回一枚齿轮', '无名梦见会呼吸的机关']
+    recentCellNodes.forEach((c, i) => {
+      if (!recents[i]) return
+      r.circle(c.x + 3 * s, c.y + c.h / 2, 2 * s, 'rgba(232,193,112,0.55)')
+      r.text(recents[i], c.x + 14 * s, c.y + c.h / 2, {
+        size: 12.5 * s,
+        color: THEME.text.secondary,
+        baseline: 'middle',
+      })
+    })
+
+    r.roundRect(btn.x, btn.y, btn.w, btn.h, 10 * s, 'rgba(79,209,176,0.5)')
+    r.roundRect(btn.x + 1, btn.y + 1, btn.w - 2, btn.h - 2, 9 * s, 'rgba(79,209,176,0.09)')
     r.text('推演因果', btn.x + btn.w / 2, btn.y + btn.h / 2, {
       size: 16 * s,
       color: THEME.ling.bright,
@@ -124,12 +275,174 @@ export function createHomeScene(p: Platform, r: Renderer, s: number) {
       align: 'center',
       baseline: 'middle',
     })
+  }
 
-    // 底部导航
+  function drawDisciples() {
+    const title = panelNodes.title
+    r.text(`门下弟子 ${sect.disciples.length}`, title.x, title.y + title.h / 2, {
+      size: 18 * s,
+      color: THEME.text.primary,
+      weight: 500,
+      baseline: 'middle',
+    })
+
+    sect.disciples.forEach((d, i) => {
+      const c = cardNodes[i]
+      r.roundRect(c.x, c.y, c.w, c.h, 10 * s, THEME.bg.surface)
+      const tagColor = d.path === 'ling' ? THEME.ling : d.path === 'xie' ? THEME.xie : null
+
+      r.text(d.name, c.x + 14 * s, c.y + 22 * s, {
+        size: 16 * s,
+        color: THEME.text.primary,
+        weight: 500,
+        baseline: 'middle',
+      })
+      r.text(d.realm, c.x + c.w - 14 * s, c.y + 22 * s, {
+        size: FONT.small * s,
+        color: THEME.text.secondary,
+        align: 'right',
+        baseline: 'middle',
+      })
+
+      const tagW = 40 * s
+      const tagY = c.y + 40 * s
+      if (tagColor) {
+        r.roundRect(c.x + 14 * s, tagY, tagW, 17 * s, 8.5 * s, d.path === 'ling' ? 'rgba(79,209,176,0.16)' : 'rgba(74,158,232,0.16)')
+        r.text(pathLabel(d.path), c.x + 14 * s + tagW / 2, tagY + 8.5 * s, {
+          size: 10 * s,
+          color: tagColor.bright,
+          align: 'center',
+          baseline: 'middle',
+        })
+      } else {
+        r.roundRect(c.x + 14 * s, tagY, tagW, 17 * s, 8.5 * s, 'rgba(232,193,112,0.16)')
+        r.text(pathLabel(d.path), c.x + 14 * s + tagW / 2, tagY + 8.5 * s, {
+          size: 10 * s,
+          color: THEME.text.gold,
+          align: 'center',
+          baseline: 'middle',
+        })
+      }
+
+      r.text(`战力 ${d.power}`, c.x + c.w - 14 * s, tagY + 8.5 * s, {
+        size: FONT.small * s,
+        color: THEME.text.gold,
+        align: 'right',
+        baseline: 'middle',
+      })
+    })
+  }
+
+  function drawArts() {
+    const title = panelNodes.title
+    const learned = sect.arts.filter((a) => a.learned).length
+    r.text(`功法 · 已习 ${learned} / ${sect.arts.length}`, title.x, title.y + title.h / 2, {
+      size: 18 * s,
+      color: THEME.text.primary,
+      weight: 500,
+      baseline: 'middle',
+    })
+
+    sect.arts.forEach((a, i) => {
+      const c = cardNodes[i]
+      const affordable = sect.insight >= a.cost
+      r.roundRect(c.x, c.y, c.w, c.h, 10 * s, a.learned ? THEME.bg.surface : THEME.bg.raised)
+      if (!a.learned) {
+        r.ctx.strokeStyle = affordable ? 'rgba(79,209,176,0.3)' : 'rgba(42,51,65,1)'
+        r.ctx.lineWidth = 1
+        r.ctx.beginPath()
+        r.ctx.roundRect?.(c.x + 0.5, c.y + 0.5, c.w - 1, c.h - 1, 9.5 * s)
+        r.ctx.stroke()
+      }
+
+      r.text(a.name, c.x + 14 * s, c.y + 24 * s, {
+        size: 16 * s,
+        color: a.learned ? THEME.text.primary : affordable ? THEME.text.primary : THEME.text.secondary,
+        weight: 500,
+        baseline: 'middle',
+      })
+      r.text(a.learned ? '已习' : `修为 ${a.cost}`, c.x + c.w - 14 * s, c.y + 24 * s, {
+        size: FONT.small * s,
+        color: a.learned ? THEME.ling.dim : affordable ? THEME.text.gold : THEME.text.muted,
+        align: 'right',
+        baseline: 'middle',
+      })
+      r.text(a.desc, c.x + 14 * s, c.y + 50 * s, {
+        size: 12.5 * s,
+        color: THEME.text.muted,
+        baseline: 'middle',
+      })
+      r.text(pathLabel(a.path), c.x + 14 * s, c.y + 70 * s, {
+        size: 10 * s,
+        color: a.path === 'ling' ? THEME.ling.dim : a.path === 'xie' ? THEME.xie.dim : THEME.text.gold,
+        baseline: 'middle',
+      })
+      if (!a.learned) {
+        r.text(affordable ? '轻触研习' : '修为不足', c.x + c.w - 14 * s, c.y + 70 * s, {
+          size: 10 * s,
+          color: affordable ? THEME.ling.dim : THEME.text.muted,
+          align: 'right',
+          baseline: 'middle',
+        })
+      }
+    })
+  }
+
+  function drawMachines() {
+    const title = panelNodes.title
+    const built = sect.machines.filter((m) => m.built).length
+    r.text(`械库 · 已造 ${built} / ${sect.machines.length}`, title.x, title.y + title.h / 2, {
+      size: 18 * s,
+      color: THEME.text.primary,
+      weight: 500,
+      baseline: 'middle',
+    })
+
+    sect.machines.forEach((m, i) => {
+      const c = cardNodes[i]
+      const affordable = sect.stones >= m.cost
+      r.roundRect(c.x, c.y, c.w, c.h, 10 * s, m.built ? THEME.bg.surface : THEME.bg.raised)
+      if (!m.built) {
+        r.ctx.strokeStyle = affordable ? 'rgba(74,158,232,0.3)' : 'rgba(42,51,65,1)'
+        r.ctx.lineWidth = 1
+        r.ctx.beginPath()
+        r.ctx.roundRect?.(c.x + 0.5, c.y + 0.5, c.w - 1, c.h - 1, 9.5 * s)
+        r.ctx.stroke()
+      }
+
+      r.text(m.name, c.x + 14 * s, c.y + 24 * s, {
+        size: 16 * s,
+        color: m.built ? THEME.text.primary : affordable ? THEME.text.primary : THEME.text.secondary,
+        weight: 500,
+        baseline: 'middle',
+      })
+      r.text(m.built ? '已造' : `灵石 ${m.cost}`, c.x + c.w - 14 * s, c.y + 24 * s, {
+        size: FONT.small * s,
+        color: m.built ? THEME.xie.dim : affordable ? THEME.text.gold : THEME.text.muted,
+        align: 'right',
+        baseline: 'middle',
+      })
+      r.text(m.desc, c.x + 14 * s, c.y + 50 * s, {
+        size: 12.5 * s,
+        color: THEME.text.muted,
+        baseline: 'middle',
+      })
+      if (!m.built) {
+        r.text(affordable ? '轻触建造' : '灵石不足', c.x + c.w - 14 * s, c.y + 70 * s, {
+          size: 10 * s,
+          color: affordable ? THEME.xie.dim : THEME.text.muted,
+          align: 'right',
+          baseline: 'middle',
+        })
+      }
+    })
+  }
+
+  function drawNav(time: number) {
     r.rect(0, navBar.y, W, 0.5, THEME.bg.line)
-    navLabels.forEach((txt, i) => {
+    TABS.forEach((txt, i) => {
       const c = navCells[i]
-      const active = i === 0
+      const active = i === tab
       r.text(txt, c.x + c.w / 2, c.y + c.h / 2 - 4 * s, {
         size: FONT.body * s,
         color: active ? THEME.ling.bright : THEME.text.muted,
@@ -143,5 +456,33 @@ export function createHomeScene(p: Platform, r: Renderer, s: number) {
     })
   }
 
-  return { render, root, btn }
+  function render(time: number) {
+    r.clear(THEME.bg.base)
+    drawTopBar()
+    if (tab === 0) drawSectPanel()
+    else if (tab === 1) drawDisciples()
+    else if (tab === 2) drawArts()
+    else drawMachines()
+    drawNav(time)
+  }
+
+  rebuild()
+
+  if (!p.isWechat) {
+    ;(globalThis as any).__LYX = {
+      navCells,
+      content,
+      get tab() {
+        return tab
+      },
+      get actionBtn() {
+        return actionBtn
+      },
+      get cardNodes() {
+        return cardNodes
+      },
+    }
+  }
+
+  return { render, tap: tapped }
 }

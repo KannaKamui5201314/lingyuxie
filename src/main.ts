@@ -3,10 +3,10 @@ import { Renderer } from './core/renderer'
 import { Loop } from './core/loop'
 import { Input } from './core/input'
 import { THEME, scaleFor } from './ui/theme'
-import { LayoutNode } from './core/layout'
 import { renderTitle, renderChapter } from './game/title'
 import { createHomeScene } from './game/home'
 import { createBattleScene } from './game/battle/scene'
+import { createSect } from './game/sect'
 
 const p = createPlatform()
 const r = new Renderer(p.ctx, p.width, p.height)
@@ -19,7 +19,8 @@ let elapsed = 0
 let chapterAt = 0
 let homeAt = 0
 
-const home = createHomeScene(p, r, s)
+const sect = createSect()
+const home = createHomeScene(p, r, s, sect)
 const battle = createBattleScene(p, r, s)
 
 const stars = Array.from({ length: 72 }, (_, i) => ({
@@ -38,10 +39,6 @@ function drawStarfield(time: number) {
   }
 }
 
-function inRect(n: LayoutNode, x: number, y: number) {
-  return x >= n.x && x <= n.x + n.w && y >= n.y && y <= n.y + n.h
-}
-
 input.onTap((e) => {
   if (phase === 'title') {
     phase = 'chapter'
@@ -51,7 +48,7 @@ input.onTap((e) => {
     return
   }
   if (phase === 'home') {
-    if (inRect(home.btn, e.x, e.y)) {
+    if (home.tap(e.x, e.y)) {
       phase = 'battle'
       p.vibrate(12)
     }

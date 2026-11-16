@@ -46,16 +46,43 @@ await page.waitForTimeout(900)
 await page.screenshot({ path: 'shots/02-chapter.png' })
 
 await page.waitForTimeout(1600)
-await page.screenshot({ path: 'shots/03-home.png' })
+await page.screenshot({ path: 'shots/03-home-sect.png' })
+
+const nav = await page.evaluate(() => window.__LYX.navCells.map((n) => ({ x: n.x + n.w / 2, y: n.y + n.h / 2 })))
+
+await page.mouse.click(nav[1].x, nav[1].y)
+await page.waitForTimeout(350)
+await page.screenshot({ path: 'shots/04-home-disciples.png' })
+
+await page.mouse.click(nav[2].x, nav[2].y)
+await page.waitForTimeout(350)
+await page.screenshot({ path: 'shots/05-home-arts.png' })
+
+const artCard = await page.evaluate(() => {
+  const n = window.__LYX?.cardNodes?.[2]
+  return n ? { x: n.x + n.w / 2, y: n.y + n.h / 2 } : null
+})
+if (artCard) {
+  await page.mouse.click(artCard.x, artCard.y)
+  await page.waitForTimeout(450)
+  await page.screenshot({ path: 'shots/05b-arts-learned.png' })
+}
+
+await page.mouse.click(nav[3].x, nav[3].y)
+await page.waitForTimeout(350)
+await page.screenshot({ path: 'shots/06-home-machines.png' })
+
+await page.mouse.click(nav[0].x, nav[0].y)
+await page.waitForTimeout(350)
 
 const homeBtn = await page.evaluate(() => {
-  const n = window.__LYX?.btn
+  const n = window.__LYX?.actionBtn
   return n ? { x: n.x + n.w / 2, y: n.y + n.h / 2 } : null
 })
 if (homeBtn) {
   await page.mouse.click(homeBtn.x, homeBtn.y)
   await page.waitForTimeout(700)
-  await page.screenshot({ path: 'shots/04-battle.png' })
+  await page.screenshot({ path: 'shots/07-battle.png' })
 
   const sk = await page.evaluate(() => {
     const n = window.__BATTLE?.skillCells?.[0]
@@ -64,7 +91,7 @@ if (homeBtn) {
   if (sk) {
     await page.mouse.click(sk.x, sk.y)
     await page.waitForTimeout(900)
-    await page.screenshot({ path: 'shots/05-battle-acted.png' })
+    await page.screenshot({ path: 'shots/08-battle-acted.png' })
   }
 }
 
