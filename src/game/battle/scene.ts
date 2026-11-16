@@ -2,6 +2,7 @@ import { Platform } from '../../core/platform'
 import { Renderer } from '../../core/renderer'
 import { LayoutNode, layout, node } from '../../core/layout'
 import { THEME, FONT } from '../../ui/theme'
+import { Audio } from '../../core/audio'
 import { act, canUse, createBattle, currentActor } from './rules'
 import { chooseAction } from './ai'
 import { SKILLS, makeUnit } from './data'
@@ -31,7 +32,7 @@ function cloneUnit(u: Unit): Unit {
   return { ...u, cd: { ...u.cd }, skills: [...u.skills] }
 }
 
-export function createBattleScene(p: Platform, r: Renderer, s: number) {
+export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Audio) {
   const W = p.width
   const H = p.height
 
@@ -46,7 +47,9 @@ export function createBattleScene(p: Platform, r: Renderer, s: number) {
   let timer = 0
   let shake = 0
   let lastT = 0
+  let endSoundPlayed = false
   const shown = new Map<string, { hp: number; shield: number }>()
+  const flash = new Map<string, number>()
 
   const root = node({ dir: 'column' })
   const topBar = node({ dir: 'row', h: 44 * s, pad: [0, 18 * s], align: 'center', justify: 'between' })
@@ -91,9 +94,11 @@ export function createBattleScene(p: Platform, r: Renderer, s: number) {
     battleSeed = nextSeed !== undefined ? (nextSeed >>> 0) || 1 : (Math.imul(battleSeed, 1103515245) + 12345) >>> 0
     battle = createBattle(battleSeed, cloneUnit(playerUnit), cloneUnit(enemyUnit))
     shown.clear()
+    flash.clear()
     floats = []
     shake = 0
     timer = 0
+    endSoundPlayed = false
     phase = 'input'
     syncShown()
     afterAction()
@@ -108,22 +113,25 @@ export function createBattleScene(p: Platform, r: Renderer, s: number) {
 
   function spawnFloat(u: Unit, text: string, color: string) {
     const card = u.side === 'xie' ? enemyCard : allyCard
-    // 从卡片外侧朝战场方向飘，避免压住名字和血量数字
-    const isAlly = u.side === 'ling'
+    // 从卡片中部向上飘出，居中显示不与右侧血量数字冲突，也不会撞上中间的势条
     floats.push({
       x: card.x + card.w / 2,
-      y: isAlly ? card.y - 8 * s : card.y + card.h + 8 * s,
-      vy: isAlly ? -1 : 1,
+      y: card.y + card.h * 0.46,
+      vy: -1,
       text,
       color,
-      life: 820,
-      max: 820,
+      life: 780,
+      max: 780,
     })
   }
 
   function afterAction() {
     if (battle.over) {
       phase = 'over'
+      if (!endSoundPlayed) {
+        audio.play(battle.winner === 'ling' ? 'win' : 'lose', 0.75)
+        endSoundPlayed = true
+      }
       return
     }
     const next = currentActor(battle)
@@ -142,11 +150,22 @@ export function createBattleScene(p: Platform, r: Renderer, s: number) {
     const before = new Map(battle.units.map((u) => [u.id, { hp: u.hp, shield: u.shield }]))
     act(battle, action)
 
+    if (action.type === 'charge') {
+      audio.play('charge', 0.6)
+    } else {
+      const sk = SKILLS[action.skillId]
+      if (sk?.kind === 'attack') audio.play('hit', 0.8)
+      else if (sk?.kind === 'heal') audio.play('heal', 0.65)
+      else if (sk?.kind === 'shield') audio.play('shield', 0.65)
+      else audio.play('tap', 0.55)
+    }
+
     for (const u of battle.units) {
       const b = before.get(u.id)!
       const dmg = b.hp - u.hp
       if (dmg > 0) {
         spawnFloat(u, `-${dmg}`, THEME.state.hp)
+        flash.set(u.id, 1)
         if (u.side === 'ling') shake = 7
       } else if (dmg < 0) {
         spawnFloat(u, `+${-dmg}`, THEME.ling.bright)
@@ -207,6 +226,12 @@ export function createBattleScene(p: Platform, r: Renderer, s: number) {
     const accent = side === 'ling' ? THEME.ling : THEME.xie
 
     r.roundRect(x, y, w, card.h, 12 * s, THEME.bg.surface)
+    const fl = flash.get(u.id) ?? 0
+    if (fl > 0.02) {
+      r.ctx.globalAlpha = fl * 0.34
+      r.roundRect(x, y, w, card.h, 12 * s, THEME.state.hp)
+      r.ctx.globalAlpha = 1
+    }
     r.rect(x + pad, y + 0.5, w - pad * 2, 0.5, accent.dim)
 
     const ratio = Math.max(0, st.hp / u.maxHp)
@@ -358,6 +383,11 @@ export function createBattleScene(p: Platform, r: Renderer, s: number) {
       st.shield += (u.shield - st.shield) * Math.min(1, dt / 90)
     }
     if (shake > 0.2) shake *= Math.pow(0.9, dt / 16)
+    for (const e of Array.from(flash)) {
+      const next = e[1] - dt / 200
+      if (next <= 0) flash.delete(e[0])
+      else flash.set(e[0], next)
+    }
 
     r.clear(THEME.bg.base)
     const ctx = r.ctx
@@ -434,6 +464,13 @@ export function createBattleScene(p: Platform, r: Renderer, s: number) {
     const lines = battle.log.slice(-maxLines)
     // 底部留出 58px 作为飘字区，避免记录文字和伤害数字重叠
     const startY = logCell.y + logCell.h - 58 * s - lines.length * lh
+    if (lines.length === 0) {
+      r.text('战斗开始', logCell.x + 12 * s, startY + lh / 2, {
+        size: 11.5 * s,
+        color: THEME.text.muted,
+        baseline: 'middle',
+      })
+    }
     lines.forEach((e, i) => {
       r.text(logLine(e), logCell.x + 12 * s, startY + i * lh + lh / 2, {
         size: 11.5 * s,
@@ -460,9 +497,9 @@ export function createBattleScene(p: Platform, r: Renderer, s: number) {
     }
     floats = floats.filter((f) => f.life > 0)
 
-    // 操作区
+    // 操作区：永远展示己方技能，敌方回合只是置灰
     r.rect(0, actionBar.y - 0.5, W, 0.5, THEME.bg.line)
-    drawSkillButtons(actor)
+    drawSkillButtons(ally)
 
     const canAct = phase === 'input' && !battle.over
     r.roundRect(chargeBtn.x, chargeBtn.y, chargeBtn.w, chargeBtn.h, 9 * s, canAct ? THEME.bg.surface : THEME.bg.surface)

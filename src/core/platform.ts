@@ -9,9 +9,13 @@ export interface Platform {
   safeTop: number
   safeBottom: number
   isWechat: boolean
+  /** 静态资源根路径：小游戏是包根，浏览器预览多一层 dist/ */
+  assetBase: string
   requestFrame: (cb: (now: number) => void) => void
   storageGet: <T>(key: string, fallback: T) => T
-  storageSet: (key: string, value: unknown) => void
+  storageSet: (key: string, value: unknown) => boolean
+  /** 切后台 / 关闭页面时触发，用于保存进度 */
+  onHide: (cb: () => void) => void
   vibrate: (ms?: number) => void
 }
 
@@ -46,6 +50,7 @@ function createWechatPlatform(): Platform {
     safeTop,
     safeBottom,
     isWechat: true,
+    assetBase: '',
     requestFrame: (cb) => {
       const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (f: any) => setTimeout(() => f(Date.now()), 16)
       raf(cb)
@@ -61,8 +66,16 @@ function createWechatPlatform(): Platform {
     storageSet: (key, value) => {
       try {
         wx.setStorageSync(key, value)
+        return true
       } catch {
-        /* 存储配额满或隐私限制，忽略 */
+        return false
+      }
+    },
+    onHide: (cb) => {
+      try {
+        wx.onHide(cb)
+      } catch {
+        /* 基础库过低时忽略 */
       }
     },
     vibrate: (ms = 12) => {
@@ -106,6 +119,7 @@ function createWebPlatform(): Platform {
     safeTop: 0,
     safeBottom: 0,
     isWechat: false,
+    assetBase: './dist/',
     requestFrame: (cb) => {
       requestAnimationFrame(cb)
     },
@@ -120,9 +134,15 @@ function createWebPlatform(): Platform {
     storageSet: (key, value) => {
       try {
         localStorage.setItem(key, JSON.stringify(value))
+        return true
       } catch {
-        /* 忽略 */
+        return false
       }
+    },
+    onHide: (cb) => {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') cb()
+      })
     },
     vibrate: () => {
       navigator.vibrate?.(10)

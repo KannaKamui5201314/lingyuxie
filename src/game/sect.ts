@@ -3,12 +3,70 @@ import { Unit } from './battle/types'
 
 export type Path = 'ling' | 'xie' | 'both'
 
+export interface Realm {
+  name: string
+  power: number
+  /** 突破到下一境所需修为 */
+  need: number
+}
+
+export const REALMS: Realm[] = [
+  { name: '引气入体', power: 18, need: 40 },
+  { name: '炼气三层', power: 26, need: 70 },
+  { name: '炼气七层', power: 36, need: 110 },
+  { name: '筑基一层', power: 50, need: 160 },
+  { name: '筑基五层', power: 66, need: 220 },
+  { name: '金丹初成', power: 84, need: 9999 },
+]
+
 export interface Disciple {
   id: string
   name: string
-  realm: string
+  realmIndex: number
+  /** 当前境界的修为进度 */
+  progress: number
   path: Path
-  power: number
+}
+
+const clampRealm = (i: number) => Math.max(0, Math.min(REALMS.length - 1, i))
+
+export function powerOf(d: Disciple): number {
+  return REALMS[clampRealm(d.realmIndex)].power
+}
+
+export function realmName(d: Disciple): string {
+  return REALMS[clampRealm(d.realmIndex)].name
+}
+
+export function realmNeed(d: Disciple): number {
+  return REALMS[clampRealm(d.realmIndex)].need
+}
+
+export function atPeak(d: Disciple): boolean {
+  return d.realmIndex >= REALMS.length - 1
+}
+
+export function canBreakthrough(d: Disciple): boolean {
+  return !atPeak(d) && d.progress >= realmNeed(d)
+}
+
+export function breakthroughCost(d: Disciple): number {
+  return 40 + d.realmIndex * 45
+}
+
+export function breakthrough(d: Disciple, sect: Sect): boolean {
+  if (!canBreakthrough(d)) return false
+  const cost = breakthroughCost(d)
+  if (sect.stones < cost) return false
+  sect.stones -= cost
+  d.realmIndex = clampRealm(d.realmIndex + 1)
+  d.progress = 0
+  return true
+}
+
+export function gainProgress(d: Disciple, amount: number): void {
+  if (atPeak(d)) return
+  d.progress = Math.min(realmNeed(d), d.progress + amount)
 }
 
 export interface Art {
@@ -28,6 +86,17 @@ export interface Machine {
   built: boolean
 }
 
+export interface Stage {
+  id: string
+  name: string
+  subtitle: string
+  power: number
+  insight: number
+  stones: number
+  cores: number
+  cleared: boolean
+}
+
 export interface Sect {
   stones: number
   insight: number
@@ -35,6 +104,7 @@ export interface Sect {
   disciples: Disciple[]
   arts: Art[]
   machines: Machine[]
+  stages: Stage[]
 }
 
 export function pathLabel(p: Path): string {
@@ -47,10 +117,10 @@ export function createSect(): Sect {
     insight: 86,
     cores: 12,
     disciples: [
-      { id: 'd1', name: '沈砚', realm: '炼气七层', path: 'ling', power: 42 },
-      { id: 'd2', name: '阿箬', realm: '炼气五层', path: 'ling', power: 31 },
-      { id: 'd3', name: '铁头', realm: '筑基一层', path: 'xie', power: 55 },
-      { id: 'd4', name: '无名', realm: '引气入体', path: 'both', power: 18 },
+      { id: 'd1', name: '沈砚', realmIndex: 2, progress: 40, path: 'ling' },
+      { id: 'd2', name: '阿箬', realmIndex: 1, progress: 70, path: 'ling' },
+      { id: 'd3', name: '铁头', realmIndex: 3, progress: 20, path: 'xie' },
+      { id: 'd4', name: '无名', realmIndex: 0, progress: 12, path: 'both' },
     ],
     arts: [
       { id: 'jianqi', name: '剑气诀', desc: '以气御剑，出招稳定，消耗灵气二', cost: 0, learned: true, path: 'ling' },
@@ -65,7 +135,70 @@ export function createSect(): Sect {
       { id: 'zhuangjia', name: '复合装甲', desc: '展开护盾，吸收伤害', cost: 90, built: false },
       { id: 'zhuque', name: '朱雀机', desc: '可载人飞行，解锁空中战场', cost: 240, built: false },
     ],
+    stages: [
+      {
+        id: 's1',
+        name: '第一相 · 山门试炼',
+        subtitle: '试剑石前，一具青铜造物睁开了眼',
+        power: 30,
+        insight: 12,
+        stones: 30,
+        cores: 0,
+        cleared: false,
+      },
+      {
+        id: 's2',
+        name: '第二相 · 矿脉异动',
+        subtitle: '地底传来规律的齿轮咬合声',
+        power: 42,
+        insight: 18,
+        stones: 45,
+        cores: 1,
+        cleared: false,
+      },
+      {
+        id: 's3',
+        name: '第三相 · 齿轮之潮',
+        subtitle: '成群的游猎机傀自裂隙涌出',
+        power: 54,
+        insight: 26,
+        stones: 70,
+        cores: 1,
+        cleared: false,
+      },
+      {
+        id: 's4',
+        name: '第四相 · 铁幕之下',
+        subtitle: '重装机傀守着一条废弃灵脉',
+        power: 68,
+        insight: 38,
+        stones: 100,
+        cores: 2,
+        cleared: false,
+      },
+      {
+        id: 's5',
+        name: '第五相 · 虚空之影',
+        subtitle: '有什么东西，在虚空里注视昆仑',
+        power: 84,
+        insight: 60,
+        stones: 160,
+        cores: 3,
+        cleared: false,
+      },
+    ],
   }
+}
+
+export function isStageUnlocked(sect: Sect, index: number): boolean {
+  if (index === 0) return true
+  return sect.stages[index - 1]?.cleared === true
+}
+
+/** 当前该打的那一关；全通则返回最后一关，允许重复挑战 */
+export function currentStage(sect: Sect): Stage | null {
+  const pending = sect.stages.find((s) => !s.cleared)
+  return pending ?? sect.stages[sect.stages.length - 1] ?? null
 }
 
 /** 灵/械倾向：同修各算半份 */
@@ -98,7 +231,8 @@ export function makePlayerUnit(d: Disciple, sect: Sect, seed: number): Unit {
     .filter((id) => SKILLS[id])
     .slice(0, 3)
 
-  const hp = 88 + Math.round(d.power * 1.15)
+  const pw = powerOf(d)
+  const hp = 88 + Math.round(pw * 1.15)
   return {
     id: `p-${d.id}`,
     name: d.name,
@@ -109,9 +243,9 @@ export function makePlayerUnit(d: Disciple, sect: Sect, seed: number): Unit {
     maxLing: 10,
     energy: d.path === 'ling' ? 1 : 4,
     maxEnergy: 10,
-    atk: 11 + Math.round(d.power * 0.24),
-    def: 4 + Math.round(d.power * 0.07),
-    speed: 10 + Math.round(d.power * 0.05) + (seed % 2),
+    atk: 11 + Math.round(pw * 0.24),
+    def: 4 + Math.round(pw * 0.07),
+    speed: 10 + Math.round(pw * 0.05) + (seed % 2),
     shield: 0,
     buff: 1,
     skills,
@@ -147,4 +281,53 @@ export function rewardFor(win: boolean, turns: number): { insight: number; stone
   if (!win) return { insight: 6, stones: 12, cores: 0 }
   const bonus = Math.max(0, 10 - turns)
   return { insight: 16 + bonus, stones: 40 + bonus * 4, cores: 1 }
+}
+
+/** 关卡奖励以关卡本身为主，速通只给少量加成，避免刷低关卡滚雪球 */
+export function rewardForStage(
+  stage: Stage,
+  win: boolean,
+  turns: number,
+): { insight: number; stones: number; cores: number } {
+  if (!win) return { insight: 4, stones: 8, cores: 0 }
+  const speed = Math.max(0, 10 - turns)
+  return {
+    insight: stage.insight + speed,
+    stones: stage.stones + speed * 3,
+    cores: stage.cores,
+  }
+}
+
+export interface OfflineGain {
+  minutes: number
+  insight: number
+  stones: number
+}
+
+const OFFLINE_CAP_MIN = 480
+const OFFLINE_MIN_MIN = 5
+const INSIGHT_PER_MIN = 0.06
+const STONES_PER_MIN = 0.12
+
+/**
+ * 离线收益：按弟子数产出，上限 8 小时。
+ * 封顶是为了防止挂机一周回来直接通关，那会让所有关卡设计失效。
+ */
+export function computeOffline(sect: Sect, elapsedMs: number): OfflineGain {
+  const raw = Math.floor(Math.max(0, elapsedMs) / 60000)
+  const minutes = Math.min(OFFLINE_CAP_MIN, raw)
+  if (minutes < OFFLINE_MIN_MIN) return { minutes: 0, insight: 0, stones: 0 }
+  const n = Math.max(1, sect.disciples.length)
+  return {
+    minutes,
+    insight: Math.floor(minutes * n * INSIGHT_PER_MIN),
+    stones: Math.floor(minutes * n * STONES_PER_MIN),
+  }
+}
+
+export function formatDuration(minutes: number): string {
+  if (minutes < 60) return `${minutes} 分钟`
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  return m > 0 ? `${h} 小时 ${m} 分` : `${h} 小时`
 }

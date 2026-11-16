@@ -1,8 +1,26 @@
 import { Platform } from '../core/platform'
+import { Audio } from '../core/audio'
 import { Renderer } from '../core/renderer'
 import { LayoutNode, layout, node } from '../core/layout'
 import { THEME, FONT } from '../ui/theme'
-import { Sect, Disciple, balanceOf, pathLabel } from './sect'
+import {
+  Sect,
+  Disciple,
+  Stage,
+  OfflineGain,
+  atPeak,
+  balanceOf,
+  breakthrough,
+  breakthroughCost,
+  canBreakthrough,
+  currentStage,
+  formatDuration,
+  isStageUnlocked,
+  pathLabel,
+  powerOf,
+  realmName,
+  realmNeed,
+} from './sect'
 
 const TABS = ['山门', '弟子', '功法', '械库']
 
@@ -20,15 +38,20 @@ export function createHomeScene(
   r: Renderer,
   s: number,
   sect: Sect,
-  onSortie: (d: Disciple) => void,
+  onSortie: (d: Disciple, stage: Stage) => void,
+  onDirty: () => void,
+  audio: Audio,
 ) {
   const W = p.width
   const H = p.height
   const rootH = H - p.safeTop - p.safeBottom
 
   let tab = 0
+  let view: 'tabs' | 'stages' = 'tabs'
   let cardNodes: LayoutNode[] = []
+  let stageNodes: LayoutNode[] = []
   let actionBtn: LayoutNode | null = null
+  let backBtn: LayoutNode | null = null
 
   const root = node({ dir: 'column' })
   const topBar = node({ dir: 'row', h: 56 * s, pad: [0, 18 * s], align: 'center' })
@@ -50,6 +73,14 @@ export function createHomeScene(
   let recentCellNodes: LayoutNode[] = []
   let toastText = ''
   let toastAt = 0
+  let offline: OfflineGain | null = null
+  let collectBtn: LayoutNode | null = null
+
+  function showOffline(g: OfflineGain) {
+    offline = g
+    collectBtn = node({ h: 44 * s })
+    layout(collectBtn, W / 2 - 100 * s, H / 2 + 66 * s, 200 * s, 44 * s)
+  }
 
   function toast(t: string) {
     toastText = t
@@ -93,7 +124,7 @@ export function createHomeScene(
 
   function buildDisciplePanel(): LayoutNode[] {
     const title = node({ h: 30 * s })
-    const rowH = 62 * s
+    const rowH = 98 * s
     const g = 9 * s
     const list = node(
       { dir: 'column', gap: g, h: rowH * sect.disciples.length + g * Math.max(0, sect.disciples.length - 1) },
@@ -125,11 +156,34 @@ export function createHomeScene(
     return [title, list]
   }
 
+  function buildStagesPanel(): LayoutNode[] {
+    const header = node({ dir: 'row', h: 40 * s, align: 'center' })
+    const back = node({ w: 48 * s, h: 34 * s })
+    const title = node({ grow: 1, h: 34 * s })
+    header.children = [back, title]
+
+    const rowH = 82 * s
+    const list = node({ dir: 'column', h: rowH * sect.stages.length }, [])
+    stageNodes = []
+    for (let i = 0; i < sect.stages.length; i++) {
+      const c = node({ h: rowH })
+      stageNodes.push(c)
+      list.children!.push(c)
+    }
+
+    backBtn = back
+    panelNodes = { title }
+    return [header, list]
+  }
+
   function rebuild() {
     cardNodes = []
+    stageNodes = []
     actionBtn = null
+    backBtn = null
     let kids: LayoutNode[]
-    if (tab === 0) kids = buildSectPanel()
+    if (view === 'stages') kids = buildStagesPanel()
+    else if (tab === 0) kids = buildSectPanel()
     else if (tab === 1) kids = buildDisciplePanel()
     else if (tab === 2) kids = buildListPanel('art')
     else kids = buildListPanel('machine')
@@ -138,20 +192,49 @@ export function createHomeScene(
   }
 
   function tapped(x: number, y: number): void {
+    if (offline) {
+      if (collectBtn && hit(collectBtn, x, y)) {
+        offline = null
+        collectBtn = null
+        audio.play('shield', 0.5)
+        rebuild()
+      }
+      return
+    }
+
     for (let i = 0; i < navCells.length; i++) {
       if (hit(navCells[i], x, y)) {
-        if (tab !== i) {
-          tab = i
-          rebuild()
-        }
+        audio.play('tap', 0.5)
+        view = 'tabs'
+        if (tab !== i) tab = i
+        rebuild()
         return
       }
     }
 
+    if (view === 'stages') {
+      if (backBtn && hit(backBtn, x, y)) {
+        audio.play('tap', 0.5)
+        view = 'tabs'
+        rebuild()
+        return
+      }
+      for (let i = 0; i < stageNodes.length; i++) {
+        if (!hit(stageNodes[i], x, y)) continue
+        if (!isStageUnlocked(sect, i)) return
+        audio.play('tap', 0.55)
+        const d = sect.disciples[0]
+        if (d) onSortie(d, sect.stages[i])
+        return
+      }
+      return
+    }
+
     if (tab === 0) {
       if (actionBtn && hit(actionBtn, x, y)) {
-        const d = sect.disciples[0]
-        if (d) onSortie(d)
+        audio.play('tap', 0.55)
+        view = 'stages'
+        rebuild()
       }
       return
     }
@@ -160,14 +243,34 @@ export function createHomeScene(
       if (!hit(cardNodes[i], x, y)) continue
       if (tab === 1) {
         const d = sect.disciples[i]
-        if (d) onSortie(d)
+        if (!d) break
+        const card = cardNodes[i]
+        const btnW = 58 * s
+        const bx = card.x + card.w - 14 * s - btnW
+        const by = card.y + 70 * s
+        if (canBreakthrough(d) && x >= bx && x <= bx + btnW && y >= by && y <= by + 22 * s) {
+          if (breakthrough(d, sect)) {
+            p.vibrate(20)
+            audio.play('win', 0.65)
+            rebuild()
+            onDirty()
+          }
+          break
+        }
+        const st = currentStage(sect)
+        if (st) {
+          audio.play('tap', 0.55)
+          onSortie(d, st)
+        }
       } else if (tab === 2) {
         const a = sect.arts[i]
         if (a && !a.learned && sect.insight >= a.cost) {
           a.learned = true
           sect.insight -= a.cost
           p.vibrate(15)
+          audio.play('heal', 0.6)
           rebuild()
+          onDirty()
         }
       } else if (tab === 3) {
         const m = sect.machines[i]
@@ -175,7 +278,9 @@ export function createHomeScene(
           m.built = true
           sect.stones -= m.cost
           p.vibrate(15)
+          audio.play('shield', 0.6)
           rebuild()
+          onDirty()
         }
       }
       break
@@ -308,14 +413,15 @@ export function createHomeScene(
       const c = cardNodes[i]
       r.roundRect(c.x, c.y, c.w, c.h, 10 * s, THEME.bg.surface)
       const tagColor = d.path === 'ling' ? THEME.ling : d.path === 'xie' ? THEME.xie : null
+      const pw = powerOf(d)
 
-      r.text(d.name, c.x + 14 * s, c.y + 22 * s, {
+      r.text(d.name, c.x + 14 * s, c.y + 21 * s, {
         size: 16 * s,
         color: THEME.text.primary,
         weight: 500,
         baseline: 'middle',
       })
-      r.text(d.realm, c.x + c.w - 14 * s, c.y + 22 * s, {
+      r.text(realmName(d), c.x + c.w - 14 * s, c.y + 21 * s, {
         size: FONT.small * s,
         color: THEME.text.secondary,
         align: 'right',
@@ -342,7 +448,7 @@ export function createHomeScene(
         })
       }
 
-      r.text(`战力 ${d.power}`, c.x + 62 * s, tagY + 8.5 * s, {
+      r.text(`战力 ${pw}`, c.x + 62 * s, tagY + 8.5 * s, {
         size: 11 * s,
         color: THEME.text.gold,
         baseline: 'middle',
@@ -353,6 +459,36 @@ export function createHomeScene(
         align: 'right',
         baseline: 'middle',
       })
+
+      const peak = atPeak(d)
+      const need = realmNeed(d)
+      const ratio = peak ? 1 : Math.min(1, d.progress / need)
+      const barW = c.w - 28 * s - 64 * s
+      const barY = c.y + 66 * s
+      r.roundRect(c.x + 14 * s, barY, barW, 5 * s, 2.5 * s, THEME.bg.raised)
+      if (ratio > 0.001) {
+        r.roundRect(c.x + 14 * s, barY, Math.max(2.5 * s, barW * ratio), 5 * s, 2.5 * s, THEME.ling.base)
+      }
+
+      if (canBreakthrough(d)) {
+        const btnW = 58 * s
+        const bx = c.x + c.w - 14 * s - btnW
+        const by = c.y + 70 * s
+        r.roundRect(bx, by, btnW, 22 * s, 6 * s, 'rgba(123,240,208,0.2)')
+        r.text(`突破 ${breakthroughCost(d)}`, bx + btnW / 2, by + 11 * s, {
+          size: 10 * s,
+          color: THEME.ling.bright,
+          align: 'center',
+          baseline: 'middle',
+        })
+      } else {
+        r.text(peak ? '金丹已成' : `${Math.floor(d.progress)} / ${need}`, c.x + c.w - 14 * s, barY + 2.5 * s, {
+          size: 10 * s,
+          color: THEME.text.muted,
+          align: 'right',
+          baseline: 'middle',
+        })
+      }
     })
   }
 
@@ -479,10 +615,69 @@ export function createHomeScene(
     })
   }
 
+  function drawStages() {
+    const title = panelNodes.title
+    const back = backBtn!
+    r.text('‹ 返回', back.x, back.y + back.h / 2, {
+      size: 13 * s,
+      color: THEME.text.secondary,
+      baseline: 'middle',
+    })
+    r.text('因果推演', title.x + 4 * s, title.y + title.h / 2, {
+      size: 18 * s,
+      color: THEME.text.primary,
+      weight: 500,
+      baseline: 'middle',
+    })
+
+    sect.stages.forEach((st, i) => {
+      const c = stageNodes[i]
+      const unlocked = isStageUnlocked(sect, i)
+      const current = unlocked && !st.cleared
+      const cx = c.x + 14 * s
+      const cy = c.y + c.h / 2
+
+      if (i < sect.stages.length - 1) {
+        r.rect(cx - 0.5, cy + 6 * s, 1, c.h - 2 * s, 'rgba(42,51,65,0.9)')
+      }
+
+      if (current) {
+        r.circle(cx, cy, 6.5 * s, 'rgba(79,209,176,0.22)')
+        r.circle(cx, cy, 4 * s, THEME.ling.bright)
+      } else if (st.cleared) {
+        r.circle(cx, cy, 4 * s, THEME.ling.dim)
+      } else {
+        r.circle(cx, cy, 4 * s, 'rgba(42,51,65,1)')
+      }
+
+      r.text(st.name, c.x + 32 * s, c.y + 30 * s, {
+        size: 15 * s,
+        color: unlocked ? THEME.text.primary : THEME.text.muted,
+        weight: 500,
+        baseline: 'middle',
+      })
+      r.text(st.subtitle, c.x + 32 * s, c.y + 53 * s, {
+        size: 11.5 * s,
+        color: THEME.text.muted,
+        baseline: 'middle',
+        maxWidth: c.w - 120 * s,
+      })
+
+      const status = st.cleared ? '已过' : current ? '推演 ›' : '未解锁'
+      r.text(status, c.x + c.w - 8 * s, cy, {
+        size: 12 * s,
+        color: current ? THEME.ling.bright : st.cleared ? THEME.ling.dim : THEME.text.muted,
+        align: 'right',
+        baseline: 'middle',
+      })
+    })
+  }
+
   function render(time: number) {
     r.clear(THEME.bg.base)
     drawTopBar()
-    if (tab === 0) drawSectPanel()
+    if (view === 'stages') drawStages()
+    else if (tab === 0) drawSectPanel()
     else if (tab === 1) drawDisciples()
     else if (tab === 2) drawArts()
     else drawMachines()
@@ -502,6 +697,68 @@ export function createHomeScene(
       })
       r.ctx.globalAlpha = 1
     }
+
+    if (offline && collectBtn) {
+      const cardW = 284 * s
+      const cardH = 248 * s
+      const cx = W / 2 - cardW / 2
+      const cy = H / 2 - cardH / 2
+
+      r.rect(0, 0, W, H, 'rgba(8,10,14,0.82)')
+      r.roundRect(cx, cy, cardW, cardH, 14 * s, THEME.bg.surface)
+
+      r.text('闭关所得', W / 2, cy + 38 * s, {
+        size: 17 * s,
+        color: THEME.text.primary,
+        weight: 500,
+        align: 'center',
+        baseline: 'middle',
+      })
+      const capped = offline.minutes >= 480
+      r.text(`门下弟子修行 ${formatDuration(offline.minutes)}${capped ? '（达上限）' : ''}`, W / 2, cy + 68 * s, {
+        size: 11.5 * s,
+        color: THEME.text.muted,
+        align: 'center',
+        baseline: 'middle',
+      })
+      r.rect(cx + 40 * s, cy + 88 * s, cardW - 80 * s, 0.5, THEME.bg.line)
+
+      r.text('修为', W / 2 - 12 * s, cy + 118 * s, {
+        size: 12 * s,
+        color: THEME.text.secondary,
+        align: 'right',
+        baseline: 'middle',
+      })
+      r.text(`+${offline.insight}`, W / 2 + 12 * s, cy + 118 * s, {
+        size: 17 * s,
+        color: THEME.ling.bright,
+        weight: 500,
+        align: 'left',
+        baseline: 'middle',
+      })
+      r.text('灵石', W / 2 - 12 * s, cy + 150 * s, {
+        size: 12 * s,
+        color: THEME.text.secondary,
+        align: 'right',
+        baseline: 'middle',
+      })
+      r.text(`+${offline.stones}`, W / 2 + 12 * s, cy + 150 * s, {
+        size: 17 * s,
+        color: THEME.text.gold,
+        weight: 500,
+        align: 'left',
+        baseline: 'middle',
+      })
+
+      r.roundRect(collectBtn.x, collectBtn.y, collectBtn.w, collectBtn.h, 10 * s, 'rgba(79,209,176,0.5)')
+      r.text('收入囊中', collectBtn.x + collectBtn.w / 2, collectBtn.y + collectBtn.h / 2, {
+        size: 15 * s,
+        color: THEME.ling.bright,
+        weight: 500,
+        align: 'center',
+        baseline: 'middle',
+      })
+    }
   }
 
   rebuild()
@@ -513,14 +770,17 @@ export function createHomeScene(
       get tab() {
         return tab
       },
-      get actionBtn() {
-        return actionBtn
-      },
       get cardNodes() {
         return cardNodes
+      },
+      get stageNodes() {
+        return stageNodes
+      },
+      get actionBtn() {
+        return actionBtn
       },
     }
   }
 
-  return { render, tap: tapped, refresh: rebuild, toast }
+  return { render, tap: tapped, refresh: rebuild, toast, showOffline }
 }

@@ -2,16 +2,29 @@ import { createPlatform } from './core/platform'
 import { Renderer } from './core/renderer'
 import { Loop } from './core/loop'
 import { Input } from './core/input'
+import { Audio } from './core/audio'
 import { THEME, scaleFor } from './ui/theme'
 import { renderTitle, renderChapter } from './game/title'
 import { createHomeScene } from './game/home'
 import { createBattleScene } from './game/battle/scene'
-import { createSect, makeEnemyUnit, makePlayerUnit, rewardFor, Disciple } from './game/sect'
+import {
+  createSect,
+  makeEnemyUnit,
+  makePlayerUnit,
+  rewardForStage,
+  computeOffline,
+  gainProgress,
+  Disciple,
+  Stage,
+  OfflineGain,
+} from './game/sect'
+import { loadSect, saveSect } from './game/save'
 
 const p = createPlatform()
 const r = new Renderer(p.ctx, p.width, p.height)
 const s = scaleFor(p.width)
 const input = new Input(p.isWechat, p.canvas)
+const audio = new Audio(p.isWechat, p.assetBase)
 
 type Phase = 'title' | 'chapter' | 'home' | 'battle'
 let phase: Phase = 'title'
@@ -19,26 +32,68 @@ let elapsed = 0
 let chapterAt = 0
 let homeAt = 0
 
-const sect = createSect()
-const home = createHomeScene(p, r, s, sect, startBattle)
-const battle = createBattleScene(p, r, s)
+const loaded = loadSect(p)
+const sect = loaded.sect || createSect()
+let pendingToast = loaded.note ?? ''
+let pendingOffline: OfflineGain | null = null
 
-function startBattle(d: Disciple) {
+if (!loaded.fresh && loaded.savedAt > 0) {
+  const gain = computeOffline(sect, Date.now() - loaded.savedAt)
+  if (gain.insight > 0) {
+    sect.insight += gain.insight
+    sect.stones += gain.stones
+    saveSect(p, sect)
+    pendingOffline = gain
+  }
+}
+
+if (!p.isWechat) {
+  ;(globalThis as any).__SECT = sect
+}
+
+// 新档立刻落盘，否则玩家进来什么都没做就退出，下次又是新档
+if (loaded.fresh) saveSect(p, sect)
+
+p.onHide(() => {
+  saveSect(p, sect)
+})
+
+const home = createHomeScene(
+  p,
+  r,
+  s,
+  sect,
+  startBattle,
+  () => {
+    saveSect(p, sect)
+  },
+  audio,
+)
+const battle = createBattleScene(p, r, s, audio)
+
+function startBattle(d: Disciple, stage: Stage) {
   const player = makePlayerUnit(d, sect, sect.insight)
-  const enemy = makeEnemyUnit(d.power)
+  const enemy = makeEnemyUnit(stage.power)
   const seed = (Date.now() & 0xffff) || 7
   battle.setup(
     player,
     enemy,
     (win, turns) => {
-      const rw = rewardFor(win, turns)
+      const rw = rewardForStage(stage, win, turns)
       sect.insight += rw.insight
       sect.stones += rw.stones
       sect.cores += rw.cores
+      if (win) {
+        stage.cleared = true
+        gainProgress(d, 12 + Math.floor(stage.power / 12))
+      } else {
+        gainProgress(d, 3)
+      }
+      saveSect(p, sect)
       home.refresh()
       home.toast(
         win
-          ? `胜 · 修为 +${rw.insight} 灵石 +${rw.stones}${rw.cores ? ' 机关核 +' + rw.cores : ''}`
+          ? `胜 · ${stage.name}｜修为 +${rw.insight} 灵石 +${rw.stones}${rw.cores ? ' 机关核 +' + rw.cores : ''}`
           : `败 · 修为 +${rw.insight} 灵石 +${rw.stones}`,
       )
       phase = 'home'
@@ -67,6 +122,7 @@ function drawStarfield(time: number) {
 
 input.onTap((e) => {
   if (phase === 'title') {
+    audio.play('tap', 0.55)
     phase = 'chapter'
     chapterAt = elapsed
     homeAt = elapsed + 1900
@@ -90,12 +146,20 @@ function render() {
   const time = elapsed
   if (phase === 'chapter' && time > homeAt) phase = 'home'
 
-  if (phase === 'battle') {
-    battle.render(time)
+  if (phase === 'home') {
+    if (pendingToast) {
+      home.toast(pendingToast)
+      pendingToast = ''
+    }
+    if (pendingOffline) {
+      home.showOffline(pendingOffline)
+      pendingOffline = null
+    }
+    home.render(time)
     return
   }
-  if (phase === 'home') {
-    home.render(time)
+  if (phase === 'battle') {
+    battle.render(time)
     return
   }
 

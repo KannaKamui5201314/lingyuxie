@@ -1,5 +1,5 @@
 import { build, context } from 'esbuild'
-import { mkdir, writeFile, readFile, stat } from 'node:fs/promises'
+import { mkdir, writeFile, readFile, stat, cp } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 
 const APPID = process.env.WX_APPID || 'touristappid'
@@ -41,7 +41,25 @@ const options = {
 async function writeManifests() {
   await mkdir(OUT, { recursive: true })
   await writeFile(`${OUT}/game.json`, JSON.stringify(gameJson, null, 2))
-  await writeFile(`${OUT}/project.config.json`, JSON.stringify(projectConfig, null, 2))
+
+  // 保留开发者工具写入的真实 AppID，避免每次构建把它冲回 touristappid
+  let appid = APPID
+  const cfgPath = `${OUT}/project.config.json`
+  if (existsSync(cfgPath)) {
+    try {
+      const prev = JSON.parse(await readFile(cfgPath, 'utf8'))
+      if (typeof prev.appid === 'string' && prev.appid && prev.appid !== 'touristappid') {
+        appid = prev.appid
+      }
+    } catch {
+      /* 配置损坏就按默认写 */
+    }
+  }
+  await writeFile(cfgPath, JSON.stringify({ ...projectConfig, appid }, null, 2))
+
+  if (existsSync('assets')) {
+    await cp('assets', OUT, { recursive: true })
+  }
 }
 
 async function report() {
