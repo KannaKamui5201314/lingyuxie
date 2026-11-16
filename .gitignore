@@ -12,3 +12,4 @@ private.*.key
 # 开发者工具在项目根误生成的配置（真正的小游戏工程在 dist/）
 /project.config.json
 /project.private.config.json
+art-src/

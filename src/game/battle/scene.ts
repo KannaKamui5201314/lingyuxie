@@ -3,6 +3,7 @@ import { Renderer } from '../../core/renderer'
 import { LayoutNode, layout, node } from '../../core/layout'
 import { THEME, FONT } from '../../ui/theme'
 import { Audio } from '../../core/audio'
+import { Assets } from '../../core/assets'
 import { act, canUse, createBattle, currentActor } from './rules'
 import { chooseAction } from './ai'
 import { SKILLS, makeUnit } from './data'
@@ -22,6 +23,17 @@ function hit(n: LayoutNode, x: number, y: number): boolean {
   return x >= n.x && x <= n.x + n.w && y >= n.y && y <= n.y + n.h
 }
 
+function clipRound(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  ctx.beginPath()
+  ctx.moveTo(x + r, y)
+  ctx.arcTo(x + w, y, x + w, y + h, r)
+  ctx.arcTo(x + w, y + h, x, y + h, r)
+  ctx.arcTo(x, y + h, x, y, r)
+  ctx.arcTo(x, y, x + w, y, r)
+  ctx.closePath()
+  ctx.clip()
+}
+
 function hpColor(ratio: number, side: Side): string {
   if (ratio < 0.2) return THEME.state.hp
   if (ratio < 0.45) return THEME.state.warning
@@ -32,7 +44,7 @@ function cloneUnit(u: Unit): Unit {
   return { ...u, cd: { ...u.cd }, skills: [...u.skills] }
 }
 
-export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Audio) {
+export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Audio, assets: Assets) {
   const W = p.width
   const H = p.height
 
@@ -58,10 +70,10 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
   topBar.children = [turnCell, orderCell]
 
   const stage = node({ dir: 'column', grow: 1, pad: [14 * s, 16 * s], gap: 10 * s })
-  const enemyCard = node({ dir: 'column', h: 106 * s })
+  const enemyCard = node({ dir: 'column', h: 152 * s })
   const powerCell = node({ h: 50 * s })
   const logCell = node({ dir: 'column', grow: 1 })
-  const allyCard = node({ dir: 'column', h: 118 * s })
+  const allyCard = node({ dir: 'column', h: 152 * s })
   stage.children = [enemyCard, powerCell, logCell, allyCard]
 
   const actionBar = node({ dir: 'column', h: 134 * s, pad: [0, 16 * s, 8 * s], gap: 8 * s })
@@ -219,49 +231,81 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
 
   function drawCard(u: Unit, card: LayoutNode, side: Side) {
     const st = shown.get(u.id)!
-    const pad = 14 * s
+    const accent = side === 'ling' ? THEME.ling : THEME.xie
     const x = card.x
     const y = card.y
     const w = card.w
-    const accent = side === 'ling' ? THEME.ling : THEME.xie
+    const h = card.h
+    const pad = 14 * s
+    const artW = 86 * s
 
-    r.roundRect(x, y, w, card.h, 12 * s, THEME.bg.surface)
+    r.roundRect(x, y, w, h, 12 * s, THEME.bg.surface)
+
+    const img = assets.get(side === 'ling' ? 'monk' : 'foe')
+    const ctx = r.ctx
+    ctx.save()
+    clipRound(ctx, x, y, w, h, 12 * s)
+    if (img && img.width > 0) {
+      ctx.beginPath()
+      ctx.rect(x, y, artW, h)
+      ctx.clip()
+      // 竖构图立绘：按高度铺满、顶部对齐，保证脸在画面里
+      const scale = Math.max(artW / img.width, h / img.height)
+      const dw = img.width * scale
+      const dh = img.height * scale
+      ctx.drawImage(img, x + (artW - dw) / 2, y, dw, dh)
+    } else {
+      r.rect(x, y, artW, h, side === 'ling' ? 'rgba(79,209,176,0.10)' : 'rgba(74,158,232,0.10)')
+      r.text(side === 'ling' ? '灵' : '械', x + artW / 2, y + h / 2, {
+        size: 34 * s,
+        color: side === 'ling' ? 'rgba(79,209,176,0.28)' : 'rgba(74,158,232,0.28)',
+        align: 'center',
+        baseline: 'middle',
+      })
+    }
+    // 立绘右缘渐隐到面板色
+    const grad = ctx.createLinearGradient(x + artW - 26 * s, 0, x + artW, 0)
+    grad.addColorStop(0, 'rgba(21,26,34,0)')
+    grad.addColorStop(1, 'rgba(21,26,34,1)')
+    ctx.fillStyle = grad
+    ctx.fillRect(x + artW - 26 * s, y, 26 * s, h)
+    ctx.restore()
+
     const fl = flash.get(u.id) ?? 0
     if (fl > 0.02) {
-      r.ctx.globalAlpha = fl * 0.34
-      r.roundRect(x, y, w, card.h, 12 * s, THEME.state.hp)
+      r.ctx.globalAlpha = fl * 0.28
+      r.roundRect(x, y, w, h, 12 * s, THEME.state.hp)
       r.ctx.globalAlpha = 1
     }
-    r.rect(x + pad, y + 0.5, w - pad * 2, 0.5, accent.dim)
 
+    const cx = x + artW + 12 * s
+    const cw = w - artW - 26 * s
     const ratio = Math.max(0, st.hp / u.maxHp)
-    const midY = y + 30 * s
 
-    r.text(u.name, x + pad, midY, {
+    r.text(u.name, cx, y + 30 * s, {
       size: 17 * s,
       color: THEME.text.primary,
       weight: 500,
       baseline: 'middle',
     })
-    r.text(`${Math.max(0, Math.round(st.hp))} / ${u.maxHp}`, x + w - pad, midY, {
+    r.text(`${Math.max(0, Math.round(st.hp))} / ${u.maxHp}`, x + w - pad, y + 30 * s, {
       size: FONT.small * s,
       color: ratio < 0.45 ? THEME.state.warning : THEME.text.secondary,
       align: 'right',
       baseline: 'middle',
     })
 
-    const barY = y + 48 * s
-    const barW = w - pad * 2
+    const barY = y + 50 * s
     const barH = 9 * s
-    r.roundRect(x + pad, barY, barW, barH, barH / 2, THEME.bg.raised)
+    r.roundRect(cx, barY, cw, barH, barH / 2, THEME.bg.raised)
     if (ratio > 0.001) {
-      r.roundRect(x + pad, barY, Math.max(barH, barW * ratio), barH, barH / 2, hpColor(ratio, side))
+      r.roundRect(cx, barY, Math.max(barH, cw * ratio), barH, barH / 2, hpColor(ratio, side))
     }
 
-    let tagX = x + pad
-    const tagY = y + 73 * s
+    let tagX = cx
+    const tagY = y + 78 * s
     if (st.shield > 0.5) {
-      const tw = 58 * s
+      const tw = 56 * s
       r.roundRect(tagX, tagY - 9 * s, tw, 18 * s, 9 * s, 'rgba(74,158,232,0.18)')
       r.text(`盾 ${Math.round(st.shield)}`, tagX + tw / 2, tagY, {
         size: FONT.tiny * s,
@@ -269,9 +313,8 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
         align: 'center',
         baseline: 'middle',
       })
-      tagX += tw + 8 * s
+      tagX += tw + 6 * s
     }
-
     if (u.buff > 1) {
       r.text(`过载 ×${u.buff.toFixed(2)}`, tagX, tagY, {
         size: FONT.tiny * s,
@@ -280,11 +323,11 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
       })
     }
 
-    const resY = y + card.h - 17 * s
+    const resY = y + h - 22 * s
     if (side === 'ling') {
-      r.text(`灵气 ${u.ling}/${u.maxLing}`, x + pad, resY, {
+      r.text(`灵气 ${u.ling}/${u.maxLing}`, cx, resY, {
         size: FONT.tiny * s,
-        color: THEME.ling.base,
+        color: accent.base,
         baseline: 'middle',
       })
       r.text(`能量 ${u.energy}/${u.maxEnergy}`, x + w - pad, resY, {
@@ -294,9 +337,9 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
         baseline: 'middle',
       })
     } else {
-      r.text(`能量 ${u.energy}/${u.maxEnergy}`, x + pad, resY, {
+      r.text(`能量 ${u.energy}/${u.maxEnergy}`, cx, resY, {
         size: FONT.tiny * s,
-        color: THEME.xie.base,
+        color: accent.base,
         baseline: 'middle',
       })
       r.text(u.energy >= 4 ? '可发动炮击' : '充能中', x + w - pad, resY, {
@@ -486,13 +529,15 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
       f.y += (f.vy * 46 * dt) / 1000
       const a = Math.max(0, f.life / f.max)
       ctx.globalAlpha = a
-      r.text(f.text, f.x, f.y, {
-        size: 23 * s,
-        color: f.color,
-        weight: 500,
-        align: 'center',
-        baseline: 'middle',
-      })
+      // 先描一圈暗边再填色，压在任何底色上都读得清
+      ctx.font = `500 ${Math.round(23 * s)}px "PingFang SC","Microsoft YaHei",sans-serif`
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.strokeStyle = 'rgba(8,10,14,0.88)'
+      ctx.lineWidth = 4 * s
+      ctx.strokeText(f.text, f.x, f.y)
+      ctx.fillStyle = f.color
+      ctx.fillText(f.text, f.x, f.y)
       ctx.globalAlpha = 1
     }
     floats = floats.filter((f) => f.life > 0)
