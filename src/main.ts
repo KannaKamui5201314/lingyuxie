@@ -29,6 +29,9 @@ const audio = new Audio(p.isWechat, p.assetBase)
 const assets = new Assets(p.isWechat, p.assetBase)
 assets.load('monk', 'art/monk.jpg')
 assets.load('foe', 'art/foe.jpg')
+assets.load('scene0', 'art/scene0.jpg')
+assets.load('scene1', 'art/scene1.jpg')
+assets.load('scene2', 'art/scene2.jpg')
 
 type Phase = 'title' | 'chapter' | 'home' | 'battle'
 let phase: Phase = 'title'
@@ -103,6 +106,7 @@ function startBattle(d: Disciple, stage: Stage) {
       phase = 'home'
     },
     seed,
+    Math.max(0, sect.stages.indexOf(stage)),
   )
   phase = 'battle'
   p.vibrate(12)

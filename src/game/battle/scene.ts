@@ -9,6 +9,17 @@ import { chooseAction } from './ai'
 import { SKILLS, makeUnit } from './data'
 import { Action, BattleState, LogEntry, Side, Skill, Unit } from './types'
 
+type FxKind = 'slash' | 'ring' | 'spark' | 'burst'
+
+interface Fx {
+  kind: FxKind
+  x: number
+  y: number
+  life: number
+  max: number
+  color: string
+}
+
 interface FloatText {
   x: number
   y: number
@@ -53,6 +64,7 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
   let onEnd: ((win: boolean, turns: number) => void) | null = null
 
   let battleSeed = (Date.now() & 0xffff) || 7
+  let battleStage = 0
   let battle: BattleState = createBattle(battleSeed, cloneUnit(playerUnit), cloneUnit(enemyUnit))
   let floats: FloatText[] = []
   let phase: 'input' | 'enemy' | 'over' = 'input'
@@ -65,6 +77,7 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
   /** 出招冲撞：1 → 0 衰减，驱动卡片位移 */
   const lunge = new Map<string, number>()
   let hitFlash = 0
+  let fx: Fx[] = []
 
   const root = node({ dir: 'column' })
   const topBar = node({ dir: 'row', h: 44 * s, pad: [0, 18 * s], align: 'center', justify: 'between' })
@@ -112,6 +125,7 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
     flash.clear()
     lunge.clear()
     hitFlash = 0
+    fx = []
     floats = []
     shake = 0
     timer = 0
@@ -121,10 +135,11 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
     afterAction()
   }
 
-  function setup(player: Unit, enemy: Unit, cb: (win: boolean, turns: number) => void, seed: number) {
+  function setup(player: Unit, enemy: Unit, cb: (win: boolean, turns: number) => void, seed: number, stageIndex = 0) {
     playerUnit = cloneUnit(player)
     enemyUnit = cloneUnit(enemy)
     onEnd = cb
+    battleStage = stageIndex
     reset(seed)
   }
 
@@ -167,14 +182,27 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
     const before = new Map(battle.units.map((u) => [u.id, { hp: u.hp, shield: u.shield }]))
     act(battle, action)
 
+    const skNow = action.type === 'skill' ? SKILLS[action.skillId] : null
+    const allyCenter = { x: allyCard.x + allyCard.w * 0.5, y: allyCard.y + allyCard.h * 0.42 }
+    const foeCenter = { x: enemyCard.x + enemyCard.w * 0.5, y: enemyCard.y + enemyCard.h * 0.42 }
+
     if (action.type === 'charge') {
       audio.play('charge', 0.6)
+      spawnFx('ring', allyCenter.x, allyCenter.y, 'rgba(232,193,112,0.9)', 420)
+    } else if (skNow?.kind === 'attack') {
+      audio.play('hit', 0.8)
+      const atFoe = actor.side === 'ling'
+      const c = atFoe ? foeCenter : allyCenter
+      if (skNow.drain) spawnFx('burst', c.x, c.y, 'rgba(178,123,255,0.95)', 520)
+      else spawnFx('slash', c.x, c.y, 'rgba(232,244,255,0.95)', 300)
+    } else if (skNow?.kind === 'heal') {
+      audio.play('heal', 0.65)
+      spawnFx('spark', allyCenter.x, allyCenter.y + 10 * s, 'rgba(123,240,208,0.95)', 640)
+    } else if (skNow?.kind === 'shield') {
+      audio.play('shield', 0.65)
+      spawnFx('ring', allyCenter.x, allyCenter.y, 'rgba(74,158,232,0.95)', 520)
     } else {
-      const sk = SKILLS[action.skillId]
-      if (sk?.kind === 'attack') audio.play('hit', 0.8)
-      else if (sk?.kind === 'heal') audio.play('heal', 0.65)
-      else if (sk?.kind === 'shield') audio.play('shield', 0.65)
-      else audio.play('tap', 0.55)
+      audio.play('tap', 0.55)
     }
 
     lunge.set(actor.id, 1)
@@ -414,6 +442,10 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
     }
   }
 
+  function spawnFx(kind: FxKind, x: number, y: number, color: string, dur: number) {
+    fx.push({ kind, x, y, life: 1, max: dur, color })
+  }
+
   function logLine(e: LogEntry): string {
     const nameOf = (id?: string) => (id ? battle.units.find((u) => u.id === id)?.name ?? '?' : '')
     const actor = nameOf(e.actor)
@@ -470,6 +502,25 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
       baseline: 'middle',
     })
     r.rect(0, topBar.y + topBar.h - 0.5, W, 0.5, THEME.bg.line)
+
+    // 战场背景：铺满舞台区再压暗，保证记录文字仍然可读
+    const bgKey = battleStage <= 1 ? 'scene0' : battleStage <= 3 ? 'scene1' : 'scene2'
+    const bg = assets.get(bgKey)
+    if (bg && bg.width > 0) {
+      ctx.save()
+      ctx.globalAlpha = 0.55
+      const bw = stage.w
+      const bh = stage.h
+      const bs = Math.max(bw / bg.width, bh / bg.height)
+      const bdw = bg.width * bs
+      const bdh = bg.height * bs
+      ctx.drawImage(bg, stage.x + (bw - bdw) / 2, stage.y + (bh - bdh) / 2, bdw, bdh)
+      ctx.restore()
+      ctx.globalAlpha = 0.5
+      ctx.fillStyle = THEME.bg.base
+      ctx.fillRect(stage.x, stage.y, stage.w, stage.h)
+      ctx.globalAlpha = 1
+    }
 
     // 战场
     const enemy = battle.units.find((u) => u.side === 'xie')!
@@ -540,6 +591,79 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
         maxWidth: logCell.w - 18 * s,
       })
     })
+
+    // 技能特效
+    for (const f of fx) {
+      f.life -= dt / f.max
+      const p = 1 - Math.max(0, f.life)
+      const a = Math.max(0, f.life)
+      ctx.globalAlpha = a
+
+      if (f.kind === 'slash') {
+        const len = 150 * s
+        const x0 = f.x - len * 0.5 + p * len * 0.35
+        const y0 = f.y - 44 * s
+        const x1 = x0 + len * 0.55
+        const y1 = y0 + 88 * s
+        ctx.save()
+        ctx.shadowColor = f.color
+        ctx.shadowBlur = 16 * s
+        ctx.strokeStyle = f.color
+        ctx.lineWidth = (9 - p * 6.5) * s
+        ctx.lineCap = 'round'
+        ctx.beginPath()
+        ctx.moveTo(x0, y0)
+        ctx.lineTo(x1, y1)
+        ctx.stroke()
+        // 内芯更亮，制造能量感
+        ctx.shadowBlur = 0
+        ctx.strokeStyle = 'rgba(255,255,255,0.95)'
+        ctx.lineWidth = Math.max(1, (3.5 - p * 2.8) * s)
+        ctx.beginPath()
+        ctx.moveTo(x0, y0)
+        ctx.lineTo(x1, y1)
+        ctx.stroke()
+        ctx.restore()
+      } else if (f.kind === 'ring') {
+        const rad = (8 + p * 64) * s
+        ctx.save()
+        ctx.shadowColor = f.color
+        ctx.shadowBlur = 12 * s
+        ctx.strokeStyle = f.color
+        ctx.lineWidth = (4 - p * 3) * s
+        ctx.beginPath()
+        ctx.arc(f.x, f.y, rad, 0, Math.PI * 2)
+        ctx.stroke()
+        ctx.restore()
+      } else if (f.kind === 'spark') {
+        ctx.fillStyle = f.color
+        for (let i = 0; i < 7; i++) {
+          const ang = (i / 7) * Math.PI * 2
+          const px = f.x + Math.cos(ang) * 22 * s
+          const py = f.y - p * 56 * s + Math.sin(ang) * 7 * s
+          ctx.beginPath()
+          ctx.arc(px, py, Math.max(0.8, 3 - p * 1.6) * s, 0, Math.PI * 2)
+          ctx.fill()
+        }
+      } else {
+        const rad = (6 + p * 52) * s
+        ctx.strokeStyle = f.color
+        ctx.lineWidth = (5 - p * 3.6) * s
+        ctx.beginPath()
+        ctx.arc(f.x, f.y, rad, 0, Math.PI * 2)
+        ctx.stroke()
+        ctx.lineWidth = 2 * s
+        for (let i = 0; i < 8; i++) {
+          const ang = (i / 8) * Math.PI * 2 + 0.3
+          ctx.beginPath()
+          ctx.moveTo(f.x + Math.cos(ang) * rad * 0.85, f.y + Math.sin(ang) * rad * 0.85)
+          ctx.lineTo(f.x + Math.cos(ang) * rad * 1.2, f.y + Math.sin(ang) * rad * 1.2)
+          ctx.stroke()
+        }
+      }
+      ctx.globalAlpha = 1
+    }
+    for (let i = fx.length - 1; i >= 0; i--) if (fx[i].life <= 0) fx.splice(i, 1)
 
     // 飘字
     for (const f of floats) {
