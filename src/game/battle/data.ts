@@ -64,6 +64,16 @@ export const SKILLS: Record<string, Skill> = {
     power: 1.5,
     desc: '超频运转，接下来两次攻击伤害提升',
   },
+  xukong: {
+    id: 'xukong',
+    name: '虚空侵蚀',
+    kind: 'attack',
+    cost: { energy: 3 },
+    cooldown: 3,
+    power: 1.55,
+    drain: 0.55,
+    desc: '侵蚀血肉，汲取生机',
+  },
   zhuangjia: {
     id: 'zhuangjia',
     name: '复合装甲',

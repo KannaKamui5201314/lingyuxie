@@ -301,7 +301,7 @@ export function createHomeScene(
     })
   }
 
-  function drawSectPanel() {
+  function drawSectPanel(time: number) {
     const { title, sub, divider, balRow, balL, balTrack, balR, goalCell, recentTitle } = panelNodes
     const statCells = statCellNodes
     const btn = actionBtn!
@@ -391,6 +391,17 @@ export function createHomeScene(
 
     r.roundRect(btn.x, btn.y, btn.w, btn.h, 10 * s, 'rgba(79,209,176,0.5)')
     r.roundRect(btn.x + 1, btn.y + 1, btn.w - 2, btn.h - 2, 9 * s, 'rgba(79,209,176,0.09)')
+
+    // 第一相没打完时，给一个呼吸提示，新玩家不用猜该点哪
+    if (sect.stages[0] && !sect.stages[0].cleared) {
+      const pulse = 0.5 + 0.5 * Math.sin(time * 0.0026)
+      r.text('从这里开始', btn.x + btn.w / 2, btn.y - 15 * s, {
+        size: 11 * s,
+        color: `rgba(123,240,208,${(0.35 + pulse * 0.5).toFixed(2)})`,
+        align: 'center',
+        baseline: 'middle',
+      })
+    }
     r.text('推演因果', btn.x + btn.w / 2, btn.y + btn.h / 2, {
       size: 16 * s,
       color: THEME.ling.bright,
@@ -677,7 +688,7 @@ export function createHomeScene(
     r.clear(THEME.bg.base)
     drawTopBar()
     if (view === 'stages') drawStages()
-    else if (tab === 0) drawSectPanel()
+    else if (tab === 0) drawSectPanel(time)
     else if (tab === 1) drawDisciples()
     else if (tab === 2) drawArts()
     else drawMachines()

@@ -254,12 +254,24 @@ export function makePlayerUnit(d: Disciple, sect: Sect, seed: number): Unit {
 }
 
 /** 敌人强度跟随出战弟子战力浮动 */
-export function makeEnemyUnit(playerPower: number): Unit {
+export function makeEnemyUnit(playerPower: number, stageIndex = 0): Unit {
   const tier = Math.max(0, Math.floor((playerPower - 28) / 12))
-  const hp = 118 + tier * 16
+  const stage = Math.min(3, Math.floor(stageIndex * 0.75))
+
+  // 四种敌人：越往后越难缠，而不是只涨数值
+  const kinds = [
+    { name: '青铜机傀', hp: 118, atk: 12, def: 8, speed: 8, skills: ['paoji', 'guozai'] },
+    { name: '重装机傀', hp: 142, atk: 13, def: 12, speed: 6, skills: ['paoji', 'zhuangjia', 'guozai'] },
+    { name: '游猎机傀', hp: 112, atk: 15, def: 7, speed: 12, skills: ['paoji', 'guozai', 'zhuangjia'] },
+    { name: '虚空造物', hp: 150, atk: 14, def: 9, speed: 9, skills: ['xukong', 'paoji', 'guozai'] },
+  ]
+  const k = kinds[stage]
+  const scale = 1 + tier * 0.11
+  const hp = Math.round(k.hp * scale)
+
   return {
-    id: 'e-golem',
-    name: tier >= 2 ? '游猎机傀' : tier >= 1 ? '重装机傀' : '青铜机傀',
+    id: 'e-foe',
+    name: k.name,
     side: 'xie',
     hp,
     maxHp: hp,
@@ -267,12 +279,12 @@ export function makeEnemyUnit(playerPower: number): Unit {
     maxLing: 10,
     energy: 4,
     maxEnergy: 10,
-    atk: 12 + tier * 1.4,
-    def: 8 + tier,
-    speed: 8 + tier * 0.6,
+    atk: Math.round(k.atk * scale),
+    def: k.def,
+    speed: k.speed,
     shield: 0,
     buff: 1,
-    skills: ['paoji', 'guozai', 'zhuangjia'],
+    skills: k.skills,
     cd: {},
   }
 }

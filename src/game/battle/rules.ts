@@ -114,6 +114,13 @@ function castSkill(s: BattleState, actor: Unit, skill: Skill, targetId: string) 
     const dmg = Math.max(1, Math.round(raw) - target.def)
     const dealt = dealDamage(target, dmg)
     push(s, { turn: s.turn, actor: actor.id, skill: skill.id, target: target.id, damage: dealt })
+    if (skill.drain && dealt > 0) {
+      const before = actor.hp
+      actor.hp = Math.min(actor.maxHp, actor.hp + Math.round(dealt * skill.drain))
+      if (actor.hp > before) {
+        push(s, { turn: s.turn, actor: actor.id, skill: skill.id, target: actor.id, heal: actor.hp - before })
+      }
+    }
     // 增益按攻击次数衰减，而不是按回合，保证"过载"真的能吃到两次强化
     if (actor.buff > 1) actor.buff = Math.max(1, Number((actor.buff - 0.25).toFixed(2)))
   } else if (skill.kind === 'heal') {

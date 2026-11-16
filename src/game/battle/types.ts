@@ -8,6 +8,8 @@ export interface Skill {
   cost: { ling?: number; energy?: number }
   cooldown: number
   power: number
+  /** 攻击时按伤害比例回血 */
+  drain?: number
   desc: string
 }
 

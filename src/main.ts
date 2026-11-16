@@ -73,7 +73,7 @@ const battle = createBattleScene(p, r, s, audio)
 
 function startBattle(d: Disciple, stage: Stage) {
   const player = makePlayerUnit(d, sect, sect.insight)
-  const enemy = makeEnemyUnit(stage.power)
+  const enemy = makeEnemyUnit(stage.power, Math.max(0, sect.stages.indexOf(stage)))
   const seed = (Date.now() & 0xffff) || 7
   battle.setup(
     player,
