@@ -28,6 +28,7 @@ const input = new Input(p.isWechat, p.canvas)
 const audio = new Audio(p.isWechat, p.assetBase)
 const assets = new Assets(p.isWechat, p.assetBase)
 assets.load('monk', 'art/monk.jpg')
+assets.load('foe', 'art/foe.jpg')
 
 type Phase = 'title' | 'chapter' | 'home' | 'battle'
 let phase: Phase = 'title'

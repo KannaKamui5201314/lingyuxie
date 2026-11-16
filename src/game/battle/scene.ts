@@ -250,7 +250,9 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
       ctx.rect(x, y, artW, h)
       ctx.clip()
       // 竖构图立绘：按高度铺满、顶部对齐，保证脸在画面里
-      const scale = Math.max(artW / img.width, h / img.height)
+      // 敌人是全身站姿，放大一些裁到上半身，和修士半身像保持同样观感
+      const zoom = side === 'xie' ? 1.5 : 1
+      const scale = Math.max(artW / img.width, h / img.height) * zoom
       const dw = img.width * scale
       const dh = img.height * scale
       ctx.drawImage(img, x + (artW - dw) / 2, y, dw, dh)
