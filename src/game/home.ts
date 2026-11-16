@@ -143,5 +143,5 @@ export function createHomeScene(p: Platform, r: Renderer, s: number) {
     })
   }
 
-  return { render, root }
+  return { render, root, btn }
 }

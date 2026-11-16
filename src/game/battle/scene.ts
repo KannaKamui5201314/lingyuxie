@@ -1,0 +1,462 @@
+import { Platform } from '../../core/platform'
+import { Renderer } from '../../core/renderer'
+import { LayoutNode, layout, node } from '../../core/layout'
+import { THEME, FONT } from '../../ui/theme'
+import { act, canUse, createBattle, currentActor } from './rules'
+import { chooseAction } from './ai'
+import { SKILLS } from './data'
+import { Action, BattleState, Side, Skill, Unit } from './types'
+
+interface FloatText {
+  x: number
+  y: number
+  vy: number
+  text: string
+  color: string
+  life: number
+  max: number
+}
+
+function hit(n: LayoutNode, x: number, y: number): boolean {
+  return x >= n.x && x <= n.x + n.w && y >= n.y && y <= n.y + n.h
+}
+
+function hpColor(ratio: number, side: Side): string {
+  if (ratio < 0.2) return THEME.state.hp
+  if (ratio < 0.45) return THEME.state.warning
+  return side === 'ling' ? THEME.ling.base : THEME.xie.base
+}
+
+export function createBattleScene(p: Platform, r: Renderer, s: number) {
+  const W = p.width
+  const H = p.height
+
+  let battle: BattleState = createBattle((Date.now() & 0xffff) || 7)
+  let floats: FloatText[] = []
+  let phase: 'input' | 'enemy' | 'over' = 'input'
+  let timer = 0
+  let shake = 0
+  let lastT = 0
+  const shown = new Map<string, { hp: number; shield: number }>()
+
+  const root = node({ dir: 'column' })
+  const topBar = node({ dir: 'row', h: 44 * s, pad: [0, 18 * s], align: 'center', justify: 'between' })
+  const turnCell = node({ h: 20 * s })
+  const orderCell = node({ h: 20 * s })
+  topBar.children = [turnCell, orderCell]
+
+  const stage = node({ dir: 'column', grow: 1, pad: [16 * s, 16 * s], gap: 12 * s })
+  const enemyCard = node({ dir: 'column', h: 106 * s })
+  const spacer = node({ grow: 1 })
+  const allyCard = node({ dir: 'column', h: 118 * s })
+  stage.children = [enemyCard, spacer, allyCard]
+
+  const actionBar = node({ dir: 'column', h: 134 * s, pad: [0, 16 * s, 8 * s], gap: 8 * s })
+  const skillRow = node({ dir: 'row', h: 74 * s, gap: 8 * s })
+  const chargeBtn = node({ h: 44 * s })
+  const skillCells = [0, 1, 2].map(() => node({ grow: 1 }))
+  skillRow.children = skillCells
+  actionBar.children = [skillRow, chargeBtn]
+
+  const endPanel = node({ dir: 'column', h: 120 * s })
+  const retryBtn = node({ h: 48 * s })
+  void endPanel
+
+  root.children = [topBar, stage, actionBar]
+  layout(root, 0, p.safeTop, W, H - p.safeTop - p.safeBottom)
+  layout(retryBtn, W / 2 - 90 * s, H / 2 + 30 * s, 180 * s, 48 * s)
+
+  function syncShown() {
+    for (const u of battle.units) {
+      if (!shown.has(u.id)) shown.set(u.id, { hp: u.hp, shield: u.shield })
+    }
+  }
+
+  function reset() {
+    battle = createBattle((Date.now() & 0xffff) || 7)
+    shown.clear()
+    floats = []
+    shake = 0
+    timer = 0
+    phase = 'input'
+    syncShown()
+    afterAction()
+  }
+
+  function spawnFloat(u: Unit, text: string, color: string) {
+    const card = u.side === 'xie' ? enemyCard : allyCard
+    // 从卡片外侧朝战场方向飘，避免压住名字和血量数字
+    const isAlly = u.side === 'ling'
+    floats.push({
+      x: card.x + card.w / 2,
+      y: isAlly ? card.y - 8 * s : card.y + card.h + 8 * s,
+      vy: isAlly ? -1 : 1,
+      text,
+      color,
+      life: 820,
+      max: 820,
+    })
+  }
+
+  function afterAction() {
+    if (battle.over) {
+      phase = 'over'
+      return
+    }
+    const next = currentActor(battle)
+    if (next && next.side === 'xie') {
+      phase = 'enemy'
+      timer = 620
+    } else {
+      phase = 'input'
+      timer = 0
+    }
+  }
+
+  function doAction(action: Action) {
+    const actor = currentActor(battle)
+    if (!actor) return
+    const before = new Map(battle.units.map((u) => [u.id, { hp: u.hp, shield: u.shield }]))
+    act(battle, action)
+
+    for (const u of battle.units) {
+      const b = before.get(u.id)!
+      const dmg = b.hp - u.hp
+      if (dmg > 0) {
+        spawnFloat(u, `-${dmg}`, THEME.state.hp)
+        if (u.side === 'ling') shake = 7
+      } else if (dmg < 0) {
+        spawnFloat(u, `+${-dmg}`, THEME.ling.bright)
+      }
+      if (u.shield > b.shield) spawnFloat(u, `盾 +${u.shield - b.shield}`, THEME.xie.bright)
+    }
+    afterAction()
+  }
+
+  function tap(x: number, y: number) {
+    if (battle.over || phase === 'over') {
+      if (hit(retryBtn, x, y)) reset()
+      return
+    }
+    if (phase !== 'input') return
+    const actor = currentActor(battle)
+    if (!actor || actor.side !== 'ling') return
+
+    if (hit(chargeBtn, x, y)) {
+      doAction({ type: 'charge' })
+      return
+    }
+
+    const skills = actor.skills.map((id) => SKILLS[id])
+    for (let i = 0; i < skillCells.length; i++) {
+      const sk = skills[i]
+      if (!sk || !hit(skillCells[i], x, y)) continue
+      if (!canUse(actor, sk)) return
+      const enemy = battle.units.find((u) => u.side !== actor.side && u.hp > 0)
+      if (enemy) doAction({ type: 'skill', skillId: sk.id, targetId: enemy.id })
+      return
+    }
+  }
+
+  function tick(dt: number) {
+    if (battle.over) {
+      phase = 'over'
+      return
+    }
+    if (phase !== 'enemy') return
+    timer -= dt
+    if (timer > 0) return
+    const actor = currentActor(battle)
+    if (!actor) return
+    doAction(chooseAction(battle, actor))
+  }
+
+  function drawCard(u: Unit, card: LayoutNode, side: Side) {
+    const st = shown.get(u.id)!
+    const pad = 14 * s
+    const x = card.x
+    const y = card.y
+    const w = card.w
+    const accent = side === 'ling' ? THEME.ling : THEME.xie
+
+    r.roundRect(x, y, w, card.h, 12 * s, THEME.bg.surface)
+    r.rect(x + pad, y + 0.5, w - pad * 2, 0.5, accent.dim)
+
+    const ratio = Math.max(0, st.hp / u.maxHp)
+    const midY = y + 30 * s
+
+    r.text(u.name, x + pad, midY, {
+      size: 17 * s,
+      color: THEME.text.primary,
+      weight: 500,
+      baseline: 'middle',
+    })
+    r.text(`${Math.max(0, Math.round(st.hp))} / ${u.maxHp}`, x + w - pad, midY, {
+      size: FONT.small * s,
+      color: ratio < 0.45 ? THEME.state.warning : THEME.text.secondary,
+      align: 'right',
+      baseline: 'middle',
+    })
+
+    const barY = y + 48 * s
+    const barW = w - pad * 2
+    const barH = 9 * s
+    r.roundRect(x + pad, barY, barW, barH, barH / 2, THEME.bg.raised)
+    if (ratio > 0.001) {
+      r.roundRect(x + pad, barY, Math.max(barH, barW * ratio), barH, barH / 2, hpColor(ratio, side))
+    }
+
+    let tagX = x + pad
+    const tagY = y + 73 * s
+    if (st.shield > 0.5) {
+      const tw = 58 * s
+      r.roundRect(tagX, tagY - 9 * s, tw, 18 * s, 9 * s, 'rgba(74,158,232,0.18)')
+      r.text(`盾 ${Math.round(st.shield)}`, tagX + tw / 2, tagY, {
+        size: FONT.tiny * s,
+        color: THEME.xie.bright,
+        align: 'center',
+        baseline: 'middle',
+      })
+      tagX += tw + 8 * s
+    }
+
+    if (u.buff > 1) {
+      r.text(`过载 ×${u.buff.toFixed(2)}`, tagX, tagY, {
+        size: FONT.tiny * s,
+        color: THEME.state.warning,
+        baseline: 'middle',
+      })
+    }
+
+    const resY = y + card.h - 17 * s
+    if (side === 'ling') {
+      r.text(`灵气 ${u.ling}/${u.maxLing}`, x + pad, resY, {
+        size: FONT.tiny * s,
+        color: THEME.ling.base,
+        baseline: 'middle',
+      })
+      r.text(`能量 ${u.energy}/${u.maxEnergy}`, x + w - pad, resY, {
+        size: FONT.tiny * s,
+        color: THEME.xie.base,
+        align: 'right',
+        baseline: 'middle',
+      })
+    } else {
+      r.text(`能量 ${u.energy}/${u.maxEnergy}`, x + pad, resY, {
+        size: FONT.tiny * s,
+        color: THEME.xie.base,
+        baseline: 'middle',
+      })
+      r.text(u.energy >= 4 ? '可发动炮击' : '充能中', x + w - pad, resY, {
+        size: FONT.tiny * s,
+        color: u.energy >= 4 ? THEME.state.warning : THEME.text.muted,
+        align: 'right',
+        baseline: 'middle',
+      })
+    }
+  }
+
+  function drawSkillButtons(actor: Unit | null) {
+    const skills = actor ? actor.skills.map((id) => SKILLS[id]) : []
+    for (let i = 0; i < skillCells.length; i++) {
+      const cell = skillCells[i]
+      const sk: Skill | undefined = skills[i]
+      if (!sk) continue
+      const usable = actor ? canUse(actor, sk) : false
+      const hot = usable && phase === 'input'
+
+      r.roundRect(cell.x, cell.y, cell.w, cell.h, 10 * s, usable ? THEME.bg.raised : THEME.bg.surface)
+      if (hot) {
+        r.ctx.strokeStyle = actor!.side === 'ling' ? 'rgba(79,209,176,0.58)' : 'rgba(74,158,232,0.58)'
+        r.ctx.lineWidth = 1
+        r.ctx.beginPath()
+        r.ctx.roundRect?.(cell.x + 0.5, cell.y + 0.5, cell.w - 1, cell.h - 1, 9.5 * s)
+        r.ctx.stroke()
+      }
+
+      const cd = actor ? actor.cd[sk.id] ?? 0 : 0
+      r.text(sk.name, cell.x + cell.w / 2, cell.y + cell.h * 0.38, {
+        size: 15 * s,
+        color: usable ? THEME.text.primary : THEME.text.muted,
+        align: 'center',
+        baseline: 'middle',
+      })
+
+      const cost: string[] = []
+      if (sk.cost.ling) cost.push(`灵 ${sk.cost.ling}`)
+      if (sk.cost.energy) cost.push(`能 ${sk.cost.energy}`)
+      r.text(cost.join(' · '), cell.x + cell.w / 2, cell.y + cell.h * 0.68, {
+        size: FONT.tiny * s,
+        color: usable ? THEME.text.secondary : THEME.text.muted,
+        align: 'center',
+        baseline: 'middle',
+      })
+
+      if (cd > 0) {
+        r.roundRect(cell.x, cell.y, cell.w, cell.h, 10 * s, 'rgba(11,14,19,0.62)')
+        r.text(String(cd), cell.x + cell.w / 2, cell.y + cell.h / 2, {
+          size: 20 * s,
+          color: THEME.text.secondary,
+          weight: 500,
+          align: 'center',
+          baseline: 'middle',
+        })
+      }
+    }
+  }
+
+  function render(time: number) {
+    const dt = lastT ? Math.min(60, time - lastT) : 16
+    lastT = time
+    syncShown()
+    tick(dt)
+
+    for (const [id, st] of shown) {
+      const u = battle.units.find((x) => x.id === id)
+      if (!u) continue
+      st.hp += (u.hp - st.hp) * Math.min(1, dt / 90)
+      st.shield += (u.shield - st.shield) * Math.min(1, dt / 90)
+    }
+    if (shake > 0.2) shake *= Math.pow(0.9, dt / 16)
+
+    r.clear(THEME.bg.base)
+    const ctx = r.ctx
+    ctx.save()
+    if (shake > 0.4) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake * 0.6)
+
+    // 顶部
+    const actor = currentActor(battle)
+    r.text(`第 ${battle.turn} 回合`, turnCell.x, turnCell.y + turnCell.h / 2, {
+      size: FONT.small * s,
+      color: THEME.text.secondary,
+      baseline: 'middle',
+    })
+    const whose = battle.over ? '战斗结束' : actor?.side === 'ling' ? '你的回合' : '对方行动'
+    r.text(whose, orderCell.x + orderCell.w, orderCell.y + orderCell.h / 2, {
+      size: FONT.small * s,
+      color: battle.over ? THEME.text.muted : actor?.side === 'ling' ? THEME.ling.bright : THEME.xie.bright,
+      align: 'right',
+      baseline: 'middle',
+    })
+    r.rect(0, topBar.y + topBar.h - 0.5, W, 0.5, THEME.bg.line)
+
+    // 战场
+    const enemy = battle.units.find((u) => u.side === 'xie')!
+    const ally = battle.units.find((u) => u.side === 'ling')!
+    drawCard(enemy, enemyCard, 'xie')
+    drawCard(ally, allyCard, 'ling')
+
+    // 中央「势」：左灵右械，条越短代表那一方越危险
+    const mid = (enemyCard.y + enemyCard.h + allyCard.y) / 2
+    const barW = 200 * s
+    const barH = 5 * s
+    const cx = W / 2
+    const midGap = 8 * s
+    const lr = Math.max(0, ally.hp / ally.maxHp)
+    const xr = Math.max(0, enemy.hp / enemy.maxHp)
+
+    if (lr > 0.002) {
+      const len = (barW / 2) * lr
+      r.roundRect(cx - midGap - len, mid - barH / 2, len, barH, barH / 2, THEME.ling.base)
+      r.circle(cx - midGap - len, mid, barH * 0.75, THEME.ling.bright)
+    }
+    if (xr > 0.002) {
+      const len = (barW / 2) * xr
+      r.roundRect(cx + midGap, mid - barH / 2, len, barH, barH / 2, THEME.xie.base)
+      r.circle(cx + midGap + len, mid, barH * 0.75, THEME.xie.bright)
+    }
+    r.text('灵', cx - barW / 2 - 16 * s, mid, {
+      size: FONT.tiny * s,
+      color: THEME.ling.dim,
+      align: 'right',
+      baseline: 'middle',
+    })
+    r.text('械', cx + barW / 2 + 16 * s, mid, {
+      size: FONT.tiny * s,
+      color: THEME.xie.dim,
+      align: 'left',
+      baseline: 'middle',
+    })
+
+    const diff = lr - xr
+    const verdict = Math.abs(diff) < 0.15 ? '势均力敌' : diff > 0 ? '灵息尚盛' : '铁流压境'
+    r.text(verdict, cx, mid + 26 * s, {
+      size: FONT.tiny * s,
+      color: Math.abs(diff) < 0.15 ? THEME.text.muted : diff > 0 ? THEME.ling.dim : THEME.xie.dim,
+      align: 'center',
+      baseline: 'middle',
+    })
+
+    // 飘字
+    for (const f of floats) {
+      f.life -= dt
+      f.y += (f.vy * 46 * dt) / 1000
+      const a = Math.max(0, f.life / f.max)
+      ctx.globalAlpha = a
+      r.text(f.text, f.x, f.y, {
+        size: 23 * s,
+        color: f.color,
+        weight: 500,
+        align: 'center',
+        baseline: 'middle',
+      })
+      ctx.globalAlpha = 1
+    }
+    floats = floats.filter((f) => f.life > 0)
+
+    // 操作区
+    r.rect(0, actionBar.y - 0.5, W, 0.5, THEME.bg.line)
+    drawSkillButtons(actor)
+
+    const canAct = phase === 'input' && !battle.over
+    r.roundRect(chargeBtn.x, chargeBtn.y, chargeBtn.w, chargeBtn.h, 9 * s, canAct ? THEME.bg.surface : THEME.bg.surface)
+    r.ctx.strokeStyle = canAct ? 'rgba(232,193,112,0.35)' : 'rgba(42,51,65,1)'
+    r.ctx.lineWidth = 1
+    r.ctx.beginPath()
+    r.ctx.roundRect?.(chargeBtn.x + 0.5, chargeBtn.y + 0.5, chargeBtn.w - 1, chargeBtn.h - 1, 8.5 * s)
+    r.ctx.stroke()
+    r.text('蓄力 · 灵气+2 能量+3', chargeBtn.x + chargeBtn.w / 2, chargeBtn.y + chargeBtn.h / 2, {
+      size: FONT.body * s,
+      color: canAct ? THEME.text.gold : THEME.text.muted,
+      align: 'center',
+      baseline: 'middle',
+    })
+
+    // 结算
+    if (phase === 'over') {
+      r.rect(0, 0, W, H, 'rgba(8,10,14,0.82)')
+      const win = battle.winner === 'ling'
+      r.text(win ? '胜' : battle.winner === 'draw' ? '平' : '败', W / 2, H / 2 - 40 * s, {
+        size: 54 * s,
+        color: win ? THEME.ling.bright : THEME.text.muted,
+        weight: 500,
+        align: 'center',
+        baseline: 'middle',
+      })
+      r.text(win ? `用了 ${battle.turn} 回合` : '山门未破，再来一次', W / 2, H / 2 + 4 * s, {
+        size: FONT.small * s,
+        color: THEME.text.muted,
+        align: 'center',
+        baseline: 'middle',
+      })
+      r.roundRect(retryBtn.x, retryBtn.y, retryBtn.w, retryBtn.h, 10 * s, 'rgba(79,209,176,0.5)')
+      r.text('再战一场', retryBtn.x + retryBtn.w / 2, retryBtn.y + retryBtn.h / 2, {
+        size: 16 * s,
+        color: THEME.ling.bright,
+        weight: 500,
+        align: 'center',
+        baseline: 'middle',
+      })
+    }
+
+    ctx.restore()
+  }
+
+  reset()
+
+  if (!p.isWechat) {
+    ;(globalThis as any).__BATTLE = { skillCells, chargeBtn, retryBtn, get phase() { return phase } }
+  }
+
+  return { render, tap, reset }
+}

@@ -3,21 +3,24 @@ import { Renderer } from './core/renderer'
 import { Loop } from './core/loop'
 import { Input } from './core/input'
 import { THEME, scaleFor } from './ui/theme'
+import { LayoutNode } from './core/layout'
 import { renderTitle, renderChapter } from './game/title'
 import { createHomeScene } from './game/home'
+import { createBattleScene } from './game/battle/scene'
 
 const p = createPlatform()
 const r = new Renderer(p.ctx, p.width, p.height)
 const s = scaleFor(p.width)
 const input = new Input(p.isWechat, p.canvas)
 
-type Phase = 'title' | 'chapter' | 'home'
+type Phase = 'title' | 'chapter' | 'home' | 'battle'
 let phase: Phase = 'title'
 let elapsed = 0
 let chapterAt = 0
 let homeAt = 0
 
 const home = createHomeScene(p, r, s)
+const battle = createBattleScene(p, r, s)
 
 const stars = Array.from({ length: 72 }, (_, i) => ({
   x: Renderer.rand(i * 3.17) * p.width,
@@ -35,12 +38,27 @@ function drawStarfield(time: number) {
   }
 }
 
-input.onTap(() => {
+function inRect(n: LayoutNode, x: number, y: number) {
+  return x >= n.x && x <= n.x + n.w && y >= n.y && y <= n.y + n.h
+}
+
+input.onTap((e) => {
   if (phase === 'title') {
     phase = 'chapter'
     chapterAt = elapsed
     homeAt = elapsed + 1900
     p.vibrate(10)
+    return
+  }
+  if (phase === 'home') {
+    if (inRect(home.btn, e.x, e.y)) {
+      phase = 'battle'
+      p.vibrate(12)
+    }
+    return
+  }
+  if (phase === 'battle') {
+    battle.tap(e.x, e.y)
   }
 })
 
@@ -52,6 +70,10 @@ function render() {
   const time = elapsed
   if (phase === 'chapter' && time > homeAt) phase = 'home'
 
+  if (phase === 'battle') {
+    battle.render(time)
+    return
+  }
   if (phase === 'home') {
     home.render(time)
     return

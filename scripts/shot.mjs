@@ -48,6 +48,26 @@ await page.screenshot({ path: 'shots/02-chapter.png' })
 await page.waitForTimeout(1600)
 await page.screenshot({ path: 'shots/03-home.png' })
 
+const homeBtn = await page.evaluate(() => {
+  const n = window.__LYX?.btn
+  return n ? { x: n.x + n.w / 2, y: n.y + n.h / 2 } : null
+})
+if (homeBtn) {
+  await page.mouse.click(homeBtn.x, homeBtn.y)
+  await page.waitForTimeout(700)
+  await page.screenshot({ path: 'shots/04-battle.png' })
+
+  const sk = await page.evaluate(() => {
+    const n = window.__BATTLE?.skillCells?.[0]
+    return n ? { x: n.x + n.w / 2, y: n.y + n.h / 2 } : null
+  })
+  if (sk) {
+    await page.mouse.click(sk.x, sk.y)
+    await page.waitForTimeout(900)
+    await page.screenshot({ path: 'shots/05-battle-acted.png' })
+  }
+}
+
 await browser.close()
 server.close()
 
