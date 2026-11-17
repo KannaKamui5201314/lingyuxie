@@ -119,7 +119,7 @@ function buildWaves(mul = 1) {
 function startTd(d: Disciple, stage: Stage) {
   const idx = Math.max(0, sect.stages.indexOf(stage))
   td = tdScenes[MAP_BY_STAGE[Math.min(MAP_BY_STAGE.length - 1, idx)]]
-  td.setWaves(buildWaves((0.7 + (idx / 17) * 2.0) * (idx >= 12 ? 0.88 : 1)))
+  td.setWaves(buildWaves((0.7 + (idx / 17) * 2.3) * (idx >= 12 ? 0.88 : 1)))
   // 弟子越强，塔越强：把局外养成接进塔防
   td.setPower(1 + (stage.power - 30) / 150)
   ;(globalThis as any).__TD = td

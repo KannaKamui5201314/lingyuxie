@@ -45,6 +45,8 @@ export function createTdScene(
   let toastText = ''
   let toastLife = 0
   const floats: { x: number; y: number; t: number; text: string; color: string }[] = []
+  /** 支援射线，短暂显示以表达“远处呼应” */
+  const beams: { x1: number; y1: number; x2: number; y2: number; t: number }[] = []
   let onExit: ((win: boolean) => void) | null = null
 
   const root = node({ dir: 'column' })
@@ -179,10 +181,17 @@ export function createTdScene(
       floats[i].t -= dt / 1000
       if (floats[i].t <= 0) floats.splice(i, 1)
     }
+    for (let i = beams.length - 1; i >= 0; i--) {
+      beams[i].t -= dt / 1000
+      if (beams[i].t <= 0) beams.splice(i, 1)
+    }
     if (phase !== 'run') return
     const res = tickTd(state, dt / 1000, waveList)
     for (const h of res.hits) {
       floats.push({ x: h.x * s, y: h.y * s - 14 * s, t: 0.7, text: `-${h.dmg}`, color: h.splash ? THEME.xie.bright : THEME.state.hp })
+      if (h.support && h.from) {
+        beams.push({ x1: h.from.x * s, y1: h.from.y * s, x2: h.x * s, y2: h.y * s, t: 0.22 })
+      }
     }
     if (res.leaked > 0) {
       audio.play('hit', 0.7)
@@ -391,6 +400,21 @@ export function createTdScene(
       const bw = rad * 2
       r.rect(cx - rad, cy - rad - 7 * s, bw, 3 * s, 'rgba(0,0,0,0.55)')
       r.rect(cx - rad, cy - rad - 7 * s, bw * ratio, 3 * s, THEME.state.hp)
+    }
+
+    // 支援射线
+    for (const b of beams) {
+      const a = Math.max(0, b.t / 0.22)
+      ctx.save()
+      ctx.globalAlpha = a * 0.75
+      ctx.strokeStyle = 'rgba(123,240,208,0.9)'
+      ctx.lineWidth = 1.4 * s
+      ctx.setLineDash([5 * s, 4 * s])
+      ctx.beginPath()
+      ctx.moveTo(b.x1, b.y1)
+      ctx.lineTo(b.x2, b.y2)
+      ctx.stroke()
+      ctx.restore()
     }
 
     // 飘字

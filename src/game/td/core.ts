@@ -21,43 +21,45 @@ export const MAPS: TdMap[] = [
     label: '山门石阶',
     bg: 'scene0',
     path: [
-      { x: 46, y: 86 },
-      { x: 322, y: 168 },
-      { x: 62, y: 300 },
-      { x: 330, y: 424 },
-      { x: 58, y: 556 },
-      { x: 330, y: 664 },
-      { x: 196, y: 792 },
+      { x: 38, y: 74 },
+      { x: 286, y: 126 },
+      { x: 336, y: 250 },
+      { x: 96, y: 290 },
+      { x: 62, y: 410 },
+      { x: 300, y: 468 },
+      { x: 330, y: 602 },
+      { x: 108, y: 648 },
+      { x: 196, y: 790 },
     ],
     slots: [
-      { x: 150, y: 150 },
-      { x: 236, y: 236 },
-      { x: 138, y: 372 },
-      { x: 258, y: 356 },
-      { x: 150, y: 500 },
-      { x: 250, y: 598 },
+      { x: 158, y: 148 },
+      { x: 250, y: 208 },
+      { x: 148, y: 358 },
+      { x: 242, y: 378 },
+      { x: 158, y: 538 },
+      { x: 244, y: 570 },
     ],
   },
   {
     label: '矿脉深处',
     bg: 'scene1',
     path: [
-      { x: 60, y: 100 },
-      { x: 332, y: 146 },
-      { x: 332, y: 300 },
-      { x: 58, y: 344 },
-      { x: 58, y: 502 },
-      { x: 332, y: 546 },
-      { x: 332, y: 700 },
-      { x: 196, y: 792 },
+      { x: 54, y: 96 },
+      { x: 320, y: 138 },
+      { x: 344, y: 268 },
+      { x: 84, y: 312 },
+      { x: 52, y: 458 },
+      { x: 318, y: 512 },
+      { x: 340, y: 664 },
+      { x: 196, y: 790 },
     ],
     slots: [
-      { x: 160, y: 182 },
-      { x: 242, y: 236 },
-      { x: 148, y: 396 },
-      { x: 250, y: 432 },
-      { x: 160, y: 606 },
-      { x: 248, y: 648 },
+      { x: 168, y: 178 },
+      { x: 248, y: 232 },
+      { x: 156, y: 388 },
+      { x: 248, y: 424 },
+      { x: 168, y: 596 },
+      { x: 248, y: 640 },
     ],
   },
   {
@@ -373,7 +375,7 @@ function spawn(s: TdState, item: TdWaveItem, seq: number) {
 
 export interface TdTickResult {
   /** 本帧产生的伤害飘字，供渲染使用 */
-  hits: { x: number; y: number; dmg: number; splash: boolean }[]
+  hits: { x: number; y: number; dmg: number; splash: boolean; from?: Pt; support?: boolean }[]
   leaked: number
   killed: number
 }
@@ -433,15 +435,26 @@ export function tickTd(s: TdState, dt: number, waves: TdWaveItem[]): TdTickResul
     if (t.cd > 0) continue
     const slot = s.map.slots[t.slot]
     const range = t.range * s.rangeMul
-    let best: TdEnemy | null = null
-    let bestSeg = -1
-    for (const e of s.enemies) {
-      if (Math.hypot(e.x - slot.x, e.y - slot.y) > range) continue
-      // 优先打走得最远的，避免漏怪
-      if (e.seg > bestSeg || (e.seg === bestSeg && best && e.t > best.t)) {
-        best = e
-        bestSeg = e.seg
+    const pick = (r: number): TdEnemy | null => {
+      let best: TdEnemy | null = null
+      let bestSeg = -1
+      for (const e of s.enemies) {
+        if (Math.hypot(e.x - slot.x, e.y - slot.y) > r) continue
+        // 优先打走得最远的，避免漏怪
+        if (e.seg > bestSeg || (e.seg === bestSeg && best && e.t > (best as TdEnemy).t)) {
+          best = e
+          bestSeg = e.seg
+        }
       }
+      return best
+    }
+
+    // 自家防区空了就支援别处，威力减半
+    let best = pick(range)
+    let support = false
+    if (!best) {
+      best = pick(range * 2.4)
+      support = true
     }
     if (!best) continue
 
@@ -455,7 +468,7 @@ export function tickTd(s: TdState, dt: number, waves: TdWaveItem[]): TdTickResul
     }
     let dmgSum = 0
     for (const e of targets) {
-      const dmg = Math.round(t.damage * s.dmgMul)
+      const dmg = Math.round(t.damage * s.dmgMul * (support ? 0.5 : 1))
       e.hp -= dmg
       dmgSum += dmg
       const slow = Math.max(t.slowHit, s.globalSlow)
@@ -468,7 +481,14 @@ export function tickTd(s: TdState, dt: number, waves: TdWaveItem[]): TdTickResul
         if (idx >= 0) s.enemies.splice(idx, 1)
       }
     }
-    res.hits.push({ x: best.x, y: best.y, dmg: dmgSum, splash: targets.length > 1 })
+    res.hits.push({
+      x: best.x,
+      y: best.y,
+      dmg: dmgSum,
+      splash: targets.length > 1,
+      from: support ? { x: slot.x, y: slot.y } : undefined,
+      support,
+    })
   }
 
   return res

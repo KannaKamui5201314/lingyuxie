@@ -54,7 +54,7 @@ function run(mul: number, mapIndex: number, powerMul: number) {
 const N = 30
 let total = 0
 for (let i = 0; i < 18; i++) {
-  const mul = (0.7 + (i / 17) * 2.0) * (i >= 12 ? 0.88 : 1)
+  const mul = (0.7 + (i / 17) * 2.3) * (i >= 12 ? 0.88 : 1)
   const map = i < 6 ? 0 : i < 12 ? 1 : 2
   let win = 0
   let gate = 0
