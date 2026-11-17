@@ -29,6 +29,9 @@ const input = new Input(p.isWechat, p.canvas)
 const audio = new Audio(p.isWechat, p.assetBase)
 const assets = new Assets(p.isWechat, p.assetBase)
 const ads = new Ads(p.isWechat)
+
+// 右上角“转发”菜单，标题就是玩家在聊天里看到的卡片文案
+p.enableShareMenu('昆仑山门已开，来与我一同推演因果')
 assets.load('monk', 'art/monk.jpg')
 assets.load('foe0', 'art/foe.jpg')
 assets.load('foe1', 'art/foe1.jpg')

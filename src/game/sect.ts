@@ -108,6 +108,11 @@ export interface CheckinReward {
   cores: number
 }
 
+export interface ShareState {
+  date: string
+  count: number
+}
+
 export interface Sect {
   stones: number
   insight: number
@@ -117,6 +122,7 @@ export interface Sect {
   machines: Machine[]
   stages: Stage[]
   checkin: Checkin
+  share: ShareState
 }
 
 export function pathLabel(p: Path): string {
@@ -148,6 +154,7 @@ export function createSect(): Sect {
       { id: 'zhuque', name: '朱雀机', desc: '可载人飞行，解锁空中战场', cost: 240, built: false },
     ],
     checkin: { lastDate: '', streak: 0 },
+    share: { date: '', count: 0 },
     stages: [
       {
         id: 's1',
@@ -252,6 +259,26 @@ export function doCheckin(sect: Sect): { day: number; reward: CheckinReward } | 
   sect.stones += reward.stones
   sect.cores += reward.cores
   return { day, reward }
+}
+
+export const SHARE_DAILY_LIMIT = 3
+export const SHARE_REWARD_STONES = 30
+
+export function shareLeft(sect: Sect): number {
+  if (sect.share.date !== todayKey()) return SHARE_DAILY_LIMIT
+  return Math.max(0, SHARE_DAILY_LIMIT - sect.share.count)
+}
+
+export function doShare(sect: Sect): boolean {
+  const today = todayKey()
+  if (sect.share.date !== today) {
+    sect.share.date = today
+    sect.share.count = 0
+  }
+  if (sect.share.count >= SHARE_DAILY_LIMIT) return false
+  sect.share.count++
+  sect.stones += SHARE_REWARD_STONES
+  return true
 }
 
 export function isStageUnlocked(sect: Sect, index: number): boolean {

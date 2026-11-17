@@ -1,5 +1,5 @@
 import { Platform } from '../core/platform'
-import { Art, Checkin, Disciple, Machine, Path, REALMS, Sect, Stage, createSect } from './sect'
+import { Art, Checkin, Disciple, Machine, Path, REALMS, Sect, ShareState, Stage, createSect } from './sect'
 
 const KEY = 'lyx_save'
 const BROKEN_KEY = 'lyx_save_broken'
@@ -82,6 +82,15 @@ function reviveDisciples(saved: unknown, base: Disciple[]): Disciple[] {
   return out.length > 0 ? out : base
 }
 
+function reviveShare(saved: unknown, base: ShareState): ShareState {
+  if (!saved || typeof saved !== 'object') return base
+  const r = saved as Rec
+  return {
+    date: typeof r.date === 'string' ? r.date : '',
+    count: Math.max(0, Math.floor(num(r.count, 0))),
+  }
+}
+
 function reviveCheckin(saved: unknown, base: Checkin): Checkin {
   if (!saved || typeof saved !== 'object') return base
   const r = saved as Rec
@@ -102,6 +111,7 @@ function revive(raw: Rec): Sect {
     machines: mergeMachines(raw.machines, base.machines),
     stages: mergeStageProgress(raw.stages, base.stages),
     checkin: reviveCheckin(raw.checkin, base.checkin),
+    share: reviveShare(raw.share, base.share),
   }
 }
 

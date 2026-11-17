@@ -15,11 +15,14 @@ import {
   balanceOf,
   breakthrough,
   breakthroughCost,
+  SHARE_REWARD_STONES,
   canBreakthrough,
   canCheckin,
   checkinDay,
   currentStage,
   doCheckin,
+  doShare,
+  shareLeft,
   formatDuration,
   isStageUnlocked,
   pathLabel,
@@ -88,6 +91,7 @@ export function createHomeScene(
   let checkinOpen = false
   let checkinBtn: LayoutNode | null = null
   let checkinEntry: LayoutNode | null = null
+  let shareEntry: LayoutNode | null = null
 
   function showOffline(g: OfflineGain) {
     offline = g
@@ -128,12 +132,16 @@ export function createHomeScene(
     }
 
     const spacer = node({ grow: 1 })
-    const entry = node({ h: 46 * s })
+    const entryRow = node({ dir: 'row', h: 46 * s, gap: 10 * s })
+    const entry = node({ grow: 1, h: 46 * s })
+    const share = node({ grow: 1, h: 46 * s })
+    entryRow.children = [entry, share]
     const btn = node({ h: 52 * s })
     actionBtn = btn
     checkinEntry = entry
+    shareEntry = share
 
-    const kids = [title, sub, divider, stats, balRow, goalCell, recentTitle, recentList, spacer, entry, btn]
+    const kids = [title, sub, divider, stats, balRow, goalCell, recentTitle, recentList, spacer, entryRow, btn]
     panelNodes = { title, sub, divider, balRow, balL, balTrack, balR, goalCell, recentTitle }
     statCellNodes = statCells
     recentCellNodes = recentCells
@@ -200,6 +208,7 @@ export function createHomeScene(
     actionBtn = null
     backBtn = null
     checkinEntry = null
+    shareEntry = null
     let kids: LayoutNode[]
     if (view === 'stages') kids = buildStagesPanel()
     else if (tab === 0) kids = buildSectPanel()
@@ -313,6 +322,21 @@ export function createHomeScene(
     }
 
     if (tab === 0) {
+      if (shareEntry && hit(shareEntry, x, y)) {
+        if (shareLeft(sect) <= 0) {
+          toast('今日分享次数用完了，明天再来')
+          return
+        }
+        audio.play('tap', 0.5)
+        // 微信不返回分享结果，行业惯例是调用即给奖励，靠次数上限兜底
+        p.share('昆仑山门已开，来与我一同推演因果')
+        if (doShare(sect)) {
+          onDirty()
+          rebuild()
+          toast(`分享成功 · 灵石 +${SHARE_REWARD_STONES}（今日还剩 ${shareLeft(sect)} 次）`)
+        }
+        return
+      }
       if (checkinEntry && hit(checkinEntry, x, y)) {
         audio.play('tap', 0.5)
         checkinOpen = true
@@ -485,33 +509,44 @@ export function createHomeScene(
     if (entry) {
       const can = canCheckin(sect)
       r.roundRect(entry.x, entry.y, entry.w, entry.h, 10 * s, THEME.bg.surface)
-      r.text('今日签到', entry.x + 14 * s, entry.y + entry.h / 2, {
-        size: 14 * s,
+      r.text('签到', entry.x + 14 * s, entry.y + entry.h / 2, {
+        size: 13 * s,
         color: can ? THEME.text.primary : THEME.text.muted,
         baseline: 'middle',
       })
       if (can) {
-        r.circle(entry.x + 68 * s, entry.y + 15 * s, 3 * s, THEME.state.hp)
-        r.text(`第 ${checkinDay(sect)} 天`, entry.x + entry.w - 62 * s, entry.y + entry.h / 2, {
-          size: 11 * s,
+        r.circle(entry.x + 46 * s, entry.y + 16 * s, 2.6 * s, THEME.state.hp)
+        r.text(`第 ${checkinDay(sect)} 天 ›`, entry.x + entry.w - 12 * s, entry.y + entry.h / 2, {
+          size: 11.5 * s,
           color: THEME.text.gold,
           align: 'right',
           baseline: 'middle',
         })
-        r.text('领取 ›', entry.x + entry.w - 14 * s, entry.y + entry.h / 2, {
-          size: 12 * s,
-          color: THEME.ling.bright,
-          align: 'right',
-          baseline: 'middle',
-        })
       } else {
-        r.text('已签到', entry.x + entry.w - 14 * s, entry.y + entry.h / 2, {
-          size: 12 * s,
+        r.text('已签', entry.x + entry.w - 12 * s, entry.y + entry.h / 2, {
+          size: 11.5 * s,
           color: THEME.text.muted,
           align: 'right',
           baseline: 'middle',
         })
       }
+    }
+
+    const shareNode = shareEntry
+    if (shareNode) {
+      const left = shareLeft(sect)
+      r.roundRect(shareNode.x, shareNode.y, shareNode.w, shareNode.h, 10 * s, THEME.bg.surface)
+      r.text('分享', shareNode.x + 14 * s, shareNode.y + shareNode.h / 2, {
+        size: 13 * s,
+        color: left > 0 ? THEME.text.primary : THEME.text.muted,
+        baseline: 'middle',
+      })
+      r.text(left > 0 ? `灵石 +${SHARE_REWARD_STONES} ›` : '明日再来', shareNode.x + shareNode.w - 12 * s, shareNode.y + shareNode.h / 2, {
+        size: 11.5 * s,
+        color: left > 0 ? THEME.ling.bright : THEME.text.muted,
+        align: 'right',
+        baseline: 'middle',
+      })
     }
 
     r.roundRect(btn.x, btn.y, btn.w, btn.h, 10 * s, 'rgba(79,209,176,0.5)')
@@ -1045,6 +1080,9 @@ export function createHomeScene(
       },
       get checkinEntry() {
         return checkinEntry
+      },
+      get shareEntry() {
+        return shareEntry
       },
       get checkinBtn() {
         return checkinBtn

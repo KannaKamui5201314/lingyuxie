@@ -16,6 +16,10 @@ export interface Platform {
   storageSet: (key: string, value: unknown) => boolean
   /** 切后台 / 关闭页面时触发，用于保存进度 */
   onHide: (cb: () => void) => void
+  /** 主动分享给好友；微信不提供成功回调，调用即可 */
+  share: (title: string, query?: string) => void
+  /** 开启右上角“转发”菜单，并设置默认分享内容 */
+  enableShareMenu: (title: string) => void
   vibrate: (ms?: number) => void
 }
 
@@ -76,6 +80,21 @@ function createWechatPlatform(): Platform {
         wx.onHide(cb)
       } catch {
         /* 基础库过低时忽略 */
+      }
+    },
+    share: (title, query) => {
+      try {
+        wx.shareAppMessage({ title, query: query ?? '' })
+      } catch {
+        /* 分享失败不阻断流程 */
+      }
+    },
+    enableShareMenu: (title) => {
+      try {
+        wx.showShareMenu({ withShareTicket: false })
+        wx.onShareAppMessage(() => ({ title }))
+      } catch {
+        /* 忽略 */
       }
     },
     vibrate: (ms = 12) => {
@@ -143,6 +162,12 @@ function createWebPlatform(): Platform {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') cb()
       })
+    },
+    share: () => {
+      /* 浏览器无分享面板 */
+    },
+    enableShareMenu: () => {
+      /* 同上 */
     },
     vibrate: () => {
       navigator.vibrate?.(10)
