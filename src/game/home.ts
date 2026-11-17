@@ -1,6 +1,7 @@
 import { Platform } from '../core/platform'
 import { Audio } from '../core/audio'
 import { Assets } from '../core/assets'
+import { Ads } from '../core/ads'
 import { Renderer } from '../core/renderer'
 import { LayoutNode, layout, node } from '../core/layout'
 import { THEME, FONT } from '../ui/theme'
@@ -47,6 +48,7 @@ export function createHomeScene(
   onDirty: () => void,
   audio: Audio,
   assets: Assets,
+  ads: Ads,
 ) {
   const W = p.width
   const H = p.height
@@ -81,6 +83,8 @@ export function createHomeScene(
   let toastAt = 0
   let offline: OfflineGain | null = null
   let collectBtn: LayoutNode | null = null
+  let doubleBtn: LayoutNode | null = null
+  let checkinDouble: LayoutNode | null = null
   let checkinOpen = false
   let checkinBtn: LayoutNode | null = null
   let checkinEntry: LayoutNode | null = null
@@ -88,7 +92,10 @@ export function createHomeScene(
   function showOffline(g: OfflineGain) {
     offline = g
     collectBtn = node({ h: 44 * s })
-    layout(collectBtn, W / 2 - 100 * s, H / 2 + 66 * s, 200 * s, 44 * s)
+    doubleBtn = node({ h: 44 * s })
+    const by = H / 2 + 66 * s
+    layout(collectBtn, W / 2 - 100 * s, by, 96 * s, 44 * s)
+    layout(doubleBtn, W / 2 + 4 * s, by, 96 * s, 44 * s)
   }
 
   function toast(t: string) {
@@ -205,10 +212,36 @@ export function createHomeScene(
 
   function tapped(x: number, y: number): void {
     if (checkinOpen) {
+      if (checkinDouble && hit(checkinDouble, x, y)) {
+        audio.play('tap', 0.5)
+        ads.showRewarded().then((outcome) => {
+          const res = doCheckin(sect)
+          if (res && outcome === 'rewarded') {
+            sect.insight += res.reward.insight
+            sect.stones += res.reward.stones
+            sect.cores += res.reward.cores
+            audio.play('win', 0.75)
+            p.vibrate(20)
+            onDirty()
+            toast(`双倍 · 第 ${res.day} 天｜修为 +${res.reward.insight * 2} 灵石 +${res.reward.stones * 2}`)
+          } else if (res) {
+            onDirty()
+            toast(`第 ${res.day} 天 · 修为 +${res.reward.insight} 灵石 +${res.reward.stones}`)
+          } else if (outcome === 'unavailable') {
+            toast('广告暂时加载不出来，稍后再试')
+          }
+          checkinOpen = false
+          checkinBtn = null
+          checkinDouble = null
+          rebuild()
+        })
+        return
+      }
       if (checkinBtn && hit(checkinBtn, x, y)) {
         const res = doCheckin(sect)
         checkinOpen = false
         checkinBtn = null
+        checkinDouble = null
         if (res) {
           p.vibrate(18)
           audio.play('win', 0.7)
@@ -221,6 +254,27 @@ export function createHomeScene(
     }
 
     if (offline) {
+      if (doubleBtn && hit(doubleBtn, x, y)) {
+        const g = offline
+        audio.play('tap', 0.5)
+        ads.showRewarded().then((outcome) => {
+          if (outcome === 'rewarded') {
+            sect.insight += g.insight
+            sect.stones += g.stones
+            audio.play('win', 0.75)
+            p.vibrate(20)
+            onDirty()
+            toast(`双倍 · 修为 +${g.insight * 2} 灵石 +${g.stones * 2}`)
+          } else if (outcome === 'unavailable') {
+            toast('广告暂时加载不出来，稍后再试')
+          }
+          offline = null
+          collectBtn = null
+          doubleBtn = null
+          rebuild()
+        })
+        return
+      }
       if (collectBtn && hit(collectBtn, x, y)) {
         offline = null
         collectBtn = null
@@ -263,7 +317,10 @@ export function createHomeScene(
         audio.play('tap', 0.5)
         checkinOpen = true
         checkinBtn = node({ h: 44 * s })
-        layout(checkinBtn, W / 2 - 90 * s, H / 2 + 78 * s, 180 * s, 44 * s)
+        checkinDouble = node({ h: 44 * s })
+        const cy2 = H / 2 + 78 * s
+        layout(checkinBtn, W / 2 - 100 * s, cy2, 96 * s, 44 * s)
+        layout(checkinDouble, W / 2 + 4 * s, cy2, 96 * s, 44 * s)
         return
       }
       if (actionBtn && hit(actionBtn, x, y)) {
@@ -851,14 +908,23 @@ export function createHomeScene(
         baseline: 'middle',
       })
 
-      r.roundRect(collectBtn.x, collectBtn.y, collectBtn.w, collectBtn.h, 10 * s, 'rgba(79,209,176,0.5)')
+      r.roundRect(collectBtn.x, collectBtn.y, collectBtn.w, collectBtn.h, 10 * s, THEME.bg.raised)
       r.text('收入囊中', collectBtn.x + collectBtn.w / 2, collectBtn.y + collectBtn.h / 2, {
-        size: 15 * s,
-        color: THEME.ling.bright,
-        weight: 500,
+        size: 13 * s,
+        color: THEME.text.secondary,
         align: 'center',
         baseline: 'middle',
       })
+      if (doubleBtn) {
+        r.roundRect(doubleBtn.x, doubleBtn.y, doubleBtn.w, doubleBtn.h, 10 * s, 'rgba(232,193,112,0.2)')
+        r.text('看视频 ×2', doubleBtn.x + doubleBtn.w / 2, doubleBtn.y + doubleBtn.h / 2, {
+          size: 13 * s,
+          color: THEME.text.gold,
+          weight: 500,
+          align: 'center',
+          baseline: 'middle',
+        })
+      }
     }
 
     if (checkinOpen && checkinBtn && !offline) {
@@ -942,14 +1008,23 @@ export function createHomeScene(
         baseline: 'middle',
       })
 
-      r.roundRect(checkinBtn.x, checkinBtn.y, checkinBtn.w, checkinBtn.h, 10 * s, 'rgba(79,209,176,0.5)')
-      r.text('领取今日奖励', checkinBtn.x + checkinBtn.w / 2, checkinBtn.y + checkinBtn.h / 2, {
-        size: 15 * s,
-        color: THEME.ling.bright,
-        weight: 500,
+      r.roundRect(checkinBtn.x, checkinBtn.y, checkinBtn.w, checkinBtn.h, 10 * s, THEME.bg.raised)
+      r.text('直接领取', checkinBtn.x + checkinBtn.w / 2, checkinBtn.y + checkinBtn.h / 2, {
+        size: 13 * s,
+        color: THEME.text.secondary,
         align: 'center',
         baseline: 'middle',
       })
+      if (checkinDouble) {
+        r.roundRect(checkinDouble.x, checkinDouble.y, checkinDouble.w, checkinDouble.h, 10 * s, 'rgba(232,193,112,0.2)')
+        r.text('看视频 ×2', checkinDouble.x + checkinDouble.w / 2, checkinDouble.y + checkinDouble.h / 2, {
+          size: 13 * s,
+          color: THEME.text.gold,
+          weight: 500,
+          align: 'center',
+          baseline: 'middle',
+        })
+      }
     }
   }
 

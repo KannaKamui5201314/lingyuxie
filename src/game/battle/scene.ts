@@ -4,6 +4,7 @@ import { LayoutNode, layout, node } from '../../core/layout'
 import { THEME, FONT } from '../../ui/theme'
 import { Audio } from '../../core/audio'
 import { Assets } from '../../core/assets'
+import { Ads } from '../../core/ads'
 import { act, canUse, createBattle, currentActor } from './rules'
 import { chooseAction } from './ai'
 import { SKILLS, makeUnit } from './data'
@@ -55,7 +56,7 @@ function cloneUnit(u: Unit): Unit {
   return { ...u, cd: { ...u.cd }, skills: [...u.skills] }
 }
 
-export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Audio, assets: Assets) {
+export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Audio, assets: Assets, ads: Ads) {
   const W = p.width
   const H = p.height
 
@@ -63,6 +64,8 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
   let enemyUnit: Unit = makeUnit('golem', 'xie')
   let onEnd: ((win: boolean, turns: number) => void) | null = null
   let onRetreat: (() => void) | null = null
+  /** 本场是否已用过复活，每场限一次 */
+  let revived = false
 
   let battleSeed = (Date.now() & 0xffff) || 7
   let battleStage = 0
@@ -102,6 +105,7 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
   actionBar.children = [skillRow, chargeBtn]
 
   const endPanel = node({ dir: 'column', h: 120 * s })
+  const reviveBtn = node({ h: 46 * s })
   const retryBtn = node({ h: 48 * s })
   const exitBtn = node({ h: 48 * s })
   void endPanel
@@ -110,8 +114,9 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
   layout(root, 0, p.safeTop, W, H - p.safeTop - p.safeBottom)
   const endBtnW = 146 * s
   const endBtnGap = 12 * s
-  layout(retryBtn, W / 2 - endBtnW - endBtnGap / 2, H / 2 + 32 * s, endBtnW, 48 * s)
-  layout(exitBtn, W / 2 + endBtnGap / 2, H / 2 + 32 * s, endBtnW, 48 * s)
+  layout(reviveBtn, W / 2 - endBtnW - endBtnGap / 2, H / 2 - 32 * s, endBtnW * 2 + endBtnGap, 46 * s)
+  layout(retryBtn, W / 2 - endBtnW - endBtnGap / 2, H / 2 + 30 * s, endBtnW, 48 * s)
+  layout(exitBtn, W / 2 + endBtnGap / 2, H / 2 + 30 * s, endBtnW, 48 * s)
 
   function syncShown() {
     for (const u of battle.units) {
@@ -132,6 +137,7 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
     shake = 0
     timer = 0
     endSoundPlayed = false
+    revived = false
     phase = 'input'
     syncShown()
     afterAction()
@@ -165,6 +171,22 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
       life: 780,
       max: 780,
     })
+  }
+
+  function doRevive() {
+    const ally = battle.units.find((u) => u.side === 'ling')
+    if (!ally) return
+    ally.hp = Math.max(1, Math.round(ally.maxHp * 0.5))
+    ally.shield = 0
+    battle.over = false
+    battle.winner = null
+    revived = true
+    endSoundPlayed = false
+    shown.set(ally.id, { hp: ally.hp, shield: 0 })
+    spawnFloat(ally, '重整旗鼓', THEME.ling.bright)
+    audio.play('heal', 0.8)
+    p.vibrate(20)
+    phase = 'input'
   }
 
   function afterAction() {
@@ -241,6 +263,13 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
       return
     }
     if (battle.over || phase === 'over') {
+      if (battle.winner === 'xie' && !revived && hit(reviveBtn, x, y)) {
+        audio.play('tap', 0.5)
+        ads.showRewarded().then((outcome) => {
+          if (outcome === 'rewarded') doRevive()
+        })
+        return
+      }
       if (hit(retryBtn, x, y)) {
         reset()
       } else if (hit(exitBtn, x, y)) {
@@ -729,7 +758,7 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
     if (phase === 'over') {
       r.rect(0, 0, W, H, 'rgba(8,10,14,0.82)')
       const win = battle.winner === 'ling'
-      r.text(win ? '胜' : battle.winner === 'draw' ? '平' : '败', W / 2, H / 2 - 40 * s, {
+      r.text(win ? '胜' : battle.winner === 'draw' ? '平' : '败', W / 2, H / 2 - 106 * s, {
         size: 54 * s,
         color: win ? THEME.ling.bright : THEME.text.muted,
         weight: 500,
@@ -742,6 +771,16 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
         align: 'center',
         baseline: 'middle',
       })
+      if (battle.winner === 'xie' && !revived) {
+        r.roundRect(reviveBtn.x, reviveBtn.y, reviveBtn.w, reviveBtn.h, 10 * s, 'rgba(232,193,112,0.22)')
+        r.text('看视频 · 原地复活', reviveBtn.x + reviveBtn.w / 2, reviveBtn.y + reviveBtn.h / 2, {
+          size: 14 * s,
+          color: THEME.text.gold,
+          weight: 500,
+          align: 'center',
+          baseline: 'middle',
+        })
+      }
       r.roundRect(retryBtn.x, retryBtn.y, retryBtn.w, retryBtn.h, 10 * s, 'rgba(79,209,176,0.5)')
       r.text('再战', retryBtn.x + retryBtn.w / 2, retryBtn.y + retryBtn.h / 2, {
         size: 15 * s,
@@ -777,6 +816,10 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
       chargeBtn,
       backBtn,
       tap,
+      get battle() {
+        return battle
+      },
+      reviveBtn,
       retryBtn,
       exitBtn,
       get phase() {

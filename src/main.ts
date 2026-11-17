@@ -4,6 +4,7 @@ import { Loop } from './core/loop'
 import { Input } from './core/input'
 import { Audio } from './core/audio'
 import { Assets } from './core/assets'
+import { Ads } from './core/ads'
 import { THEME, scaleFor } from './ui/theme'
 import { renderTitle, renderChapter } from './game/title'
 import { createHomeScene } from './game/home'
@@ -27,6 +28,7 @@ const s = scaleFor(p.width)
 const input = new Input(p.isWechat, p.canvas)
 const audio = new Audio(p.isWechat, p.assetBase)
 const assets = new Assets(p.isWechat, p.assetBase)
+const ads = new Ads(p.isWechat)
 assets.load('monk', 'art/monk.jpg')
 assets.load('foe0', 'art/foe.jpg')
 assets.load('foe1', 'art/foe1.jpg')
@@ -80,8 +82,9 @@ const home = createHomeScene(
   },
   audio,
   assets,
+  ads,
 )
-const battle = createBattleScene(p, r, s, audio, assets)
+const battle = createBattleScene(p, r, s, audio, assets, ads)
 
 function startBattle(d: Disciple, stage: Stage) {
   const player = makePlayerUnit(d, sect, sect.insight)
