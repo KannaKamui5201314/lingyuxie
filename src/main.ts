@@ -9,6 +9,7 @@ import { THEME, scaleFor } from './ui/theme'
 import { renderTitle, renderChapter } from './game/title'
 import { createHomeScene } from './game/home'
 import { createBattleScene } from './game/battle/scene'
+import { createTdScene } from './game/td/scene'
 import {
   createSect,
   makeEnemyUnit,
@@ -45,7 +46,11 @@ assets.load('scene1', 'art/scene1.jpg')
 assets.load('scene2', 'art/scene2.jpg')
 assets.load('home-bg', 'art/home-bg.jpg')
 
-type Phase = 'title' | 'chapter' | 'home' | 'battle'
+// 回合制战斗保留备用，塔防手感不佳时可切回
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+type Phase = 'title' | 'chapter' | 'home' | 'battle' | 'td'
+
+const USE_TD = true
 let phase: Phase = 'title'
 let elapsed = 0
 let chapterAt = 0
@@ -82,7 +87,8 @@ const home = createHomeScene(
   r,
   s,
   sect,
-  startBattle,
+  // 塔防为默认玩法；改回 false 可切回回合制战斗
+  USE_TD ? startTd : startBattle,
   () => {
     saveSect(p, sect)
   },
@@ -91,8 +97,50 @@ const home = createHomeScene(
   ads,
 )
 const battle = createBattleScene(p, r, s, audio, assets, ads)
+const td = createTdScene(p, r, s, audio, assets, buildWaves())
+;(globalThis as any).__TD = td
+
+function buildWaves() {
+  return [
+    { name: '青铜机傀', hp: 212, speed: 34, count: 6, gap: 1.0 },
+    { name: '游猎机傀', hp: 174, speed: 54, count: 8, gap: 0.78 },
+    { name: '重装机傀', hp: 531, speed: 26, count: 4, gap: 1.5 },
+    { name: '铸主', hp: 2150, speed: 22, count: 1, gap: 0, boss: true },
+  ]
+}
+
+function startTd(d: Disciple, stage: Stage) {
+  td.setup((win) => {
+    const turns = 12
+    const rw = rewardForStage(stage, win, turns)
+    sect.insight += rw.insight
+    sect.stones += rw.stones
+    sect.cores += rw.cores
+    if (win) {
+      stage.cleared = true
+      gainProgress(d, 12 + Math.floor(stage.power / 12))
+      if (sect.guide < 2) {
+        sect.guide = 2
+        home.toast('修为攒够了，去「弟子」里突破境界')
+      }
+    } else {
+      gainProgress(d, 3)
+    }
+    saveSect(p, sect)
+    home.refresh()
+    home.toast(
+      win
+        ? `守住 · ${stage.name}｜修为 +${rw.insight} 灵石 +${rw.stones}`
+        : `失守 · 修为 +${rw.insight} 灵石 +${rw.stones}`,
+    )
+    phase = 'home'
+  })
+  phase = 'td'
+  p.vibrate(12)
+}
 
 function startBattle(d: Disciple, stage: Stage) {
+  void 0
   const player = makePlayerUnit(d, sect, sect.insight)
   const enemy = makeEnemyUnit(stage.power, Math.max(0, sect.stages.indexOf(stage)))
   const seed = (Date.now() & 0xffff) || 7
@@ -167,13 +215,19 @@ input.onTap((e) => {
     home.tap(e.x, e.y)
     return
   }
-  if (phase === 'battle') {
+  if (phase === 'td') {
+    td.tapped(e.x, e.y)
+  } else if (phase === 'battle') {
     battle.tap(e.x, e.y)
   }
 })
 
+let lastFrame = 0
 function update(_dt: number, now: number) {
+  const dt = Math.min(60, now - lastFrame || 16)
+  lastFrame = now
   elapsed = now
+  if (phase === 'td') td.tick(dt)
 }
 
 function render() {
@@ -190,6 +244,10 @@ function render() {
       pendingOffline = null
     }
     home.render(time)
+    return
+  }
+  if (phase === 'td') {
+    td.draw()
     return
   }
   if (phase === 'battle') {

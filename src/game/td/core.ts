@@ -1,0 +1,413 @@
+/**
+ * 塔防核心逻辑：路径、塔位、敌人移动、攻击判定。
+ * 纯数据与运算，不依赖渲染，便于用脚本跑平衡测试。
+ */
+
+export interface Pt {
+  x: number
+  y: number
+}
+
+/** S 形折返路径，敌人从顶部走向底部山门 */
+export const PATH: Pt[] = [
+  { x: 46, y: 86 },
+  { x: 322, y: 168 },
+  { x: 62, y: 300 },
+  { x: 330, y: 424 },
+  { x: 58, y: 556 },
+  { x: 330, y: 664 },
+  { x: 196, y: 792 },
+]
+
+/** 可布阵的位置，避开路径 */
+export const SLOTS: Pt[] = [
+  { x: 150, y: 150 },
+  { x: 236, y: 236 },
+  { x: 138, y: 372 },
+  { x: 258, y: 356 },
+  { x: 150, y: 500 },
+  { x: 250, y: 598 },
+]
+
+export interface TdEnemy {
+  id: string
+  name: string
+  hp: number
+  maxHp: number
+  speed: number
+  seg: number
+  t: number
+  x: number
+  y: number
+  bounty: number
+  boss: boolean
+  /** 减速剩余时间（秒） */
+  slow: number
+}
+
+export interface TdTower {
+  slot: number
+  name: string
+  art: string
+  level: number
+  range: number
+  damage: number
+  /** 攻击间隔（秒） */
+  interval: number
+  cd: number
+  /** 每次攻击的溅射半径，0 为单体 */
+  splash: number
+  /** 命中后减速时长 */
+  slowHit: number
+}
+
+export interface Relic {
+  id: string
+  name: string
+  desc: string
+  kind: 'damage' | 'range' | 'speed' | 'gold' | 'gate' | 'slow' | 'mixed' | 'instant'
+  value: number
+}
+
+/** 每波结束的三选一池 */
+export const RELIC_POOL: Relic[] = [
+  { id: 'jianqi', name: '剑气凝练', desc: '所有塔伤害 +18%', kind: 'damage', value: 0.18 },
+  { id: 'lingmai', name: '灵脉扩张', desc: '所有塔射程 +14%', kind: 'range', value: 0.14 },
+  { id: 'jifeng', name: '疾风诀', desc: '所有塔攻速 +16%', kind: 'speed', value: 0.16 },
+  { id: 'jucai', name: '聚财阵', desc: '击杀灵石 +30%', kind: 'gold', value: 0.3 },
+  { id: 'huti', name: '护体灵光', desc: '山门上限 +3 并回满', kind: 'gate', value: 3 },
+  { id: 'bingxin', name: '冰心诀', desc: '攻击附带减速', kind: 'slow', value: 0.7 },
+  { id: 'poyu', name: '破玉劲', desc: '伤害 +10% 且射程 +8%', kind: 'mixed', value: 0.1 },
+  { id: 'caiyuan', name: '财源广进', desc: '立刻得 140 灵石', kind: 'instant', value: 140 },
+]
+
+export interface ShopItem {
+  id: string
+  name: string
+  desc: string
+  base: number
+}
+
+/** 随时可买的补强，价格随购买次数上涨 */
+export const SHOP_ITEMS: ShopItem[] = [
+  { id: 'dmg', name: '淬锋', desc: '伤害 +10%', base: 70 },
+  { id: 'rng', name: '扩阵', desc: '射程 +8%', base: 60 },
+  { id: 'spd', name: '催阵', desc: '攻速 +10%', base: 80 },
+  { id: 'gate', name: '修门', desc: '山门 +2', base: 90 },
+]
+
+export function shopCost(s: TdState, item: ShopItem): number {
+  const owned = s.shopBought[item.id] ?? 0
+  return Math.round(item.base * (1 + owned * 0.65))
+}
+
+export function buyShop(s: TdState, item: ShopItem): boolean {
+  const cost = shopCost(s, item)
+  if (s.gold < cost) return false
+  s.gold -= cost
+  s.shopBought[item.id] = (s.shopBought[item.id] ?? 0) + 1
+  if (item.id === 'dmg') s.dmgMul *= 1.1
+  else if (item.id === 'rng') s.rangeMul *= 1.08
+  else if (item.id === 'spd') s.speedMul *= 1.1
+  else if (item.id === 'gate') {
+    s.gateMax += 2
+    s.gateHp += 2
+  }
+  return true
+}
+
+export function applyRelic(s: TdState, r: Relic) {
+  s.relics.push(r)
+  if (r.kind === 'damage') s.dmgMul *= 1 + r.value
+  else if (r.kind === 'range') s.rangeMul *= 1 + r.value
+  else if (r.kind === 'speed') s.speedMul *= 1 + r.value
+  else if (r.kind === 'gold') s.goldMul *= 1 + r.value
+  else if (r.kind === 'gate') {
+    s.gateMax += r.value
+    s.gateHp = s.gateMax
+  } else if (r.kind === 'slow') s.globalSlow = Math.max(s.globalSlow, r.value)
+  else if (r.kind === 'instant') s.gold += r.value
+  else if (r.kind === 'mixed') {
+    s.dmgMul *= 1.1
+    s.rangeMul *= 1.08
+  }
+}
+
+/** 随机抽三张不重复的强化 */
+export function rollRelics(count = 3): Relic[] {
+  const pool = [...RELIC_POOL]
+  const out: Relic[] = []
+  for (let i = 0; i < count && pool.length; i++) {
+    const idx = Math.floor(Math.random() * pool.length)
+    out.push(pool[idx])
+    pool.splice(idx, 1)
+  }
+  return out
+}
+
+export interface TdWaveItem {
+  name: string
+  hp: number
+  speed: number
+  count: number
+  gap: number
+  boss?: boolean
+}
+
+export interface TdState {
+  towers: TdTower[]
+  enemies: TdEnemy[]
+  waveIndex: number
+  spawned: number
+  spawnTimer: number
+  gateHp: number
+  gateMax: number
+  gold: number
+  time: number
+  over: boolean
+  win: boolean
+  killed: number
+  relics: Relic[]
+  dmgMul: number
+  rangeMul: number
+  speedMul: number
+  goldMul: number
+  globalSlow: number
+  shopBought: Record<string, number>
+  /** 非空时暂停推进，等待玩家三选一 */
+  pending: Relic[] | null
+}
+
+export const TOWER_KINDS = {
+  shen: {
+    name: '沈砚',
+    art: 'monk',
+    damage: 13,
+    range: 92,
+    interval: 0.85,
+    splash: 0,
+    slowHit: 0,
+    desc: '单体高伤，剑气破甲',
+  },
+  aruo: {
+    name: '阿箬',
+    art: 'monk',
+    damage: 6,
+    range: 104,
+    interval: 0.62,
+    splash: 44,
+    slowHit: 0,
+    desc: '范围溅射，一扫一片',
+  },
+  tietou: {
+    name: '铁头',
+    art: 'monk',
+    damage: 4,
+    range: 80,
+    interval: 0.7,
+    splash: 0,
+    slowHit: 1.4,
+    desc: '命中减速，拖住机潮',
+  },
+} as const
+
+export type TowerKind = keyof typeof TOWER_KINDS
+
+export function createTd(): TdState {
+  return {
+    towers: [],
+    enemies: [],
+    waveIndex: 0,
+    spawned: 0,
+    spawnTimer: 0,
+    gateHp: 12,
+    gateMax: 12,
+    gold: 180,
+    time: 0,
+    over: false,
+    win: false,
+    killed: 0,
+    relics: [],
+    dmgMul: 1,
+    rangeMul: 1,
+    speedMul: 1,
+    goldMul: 1,
+    globalSlow: 0,
+    shopBought: {},
+    pending: null,
+  }
+}
+
+export function buildTower(s: TdState, slot: number, kind: TowerKind, cost: number): boolean {
+  if (s.gold < cost) return false
+  if (s.towers.some((t) => t.slot === slot)) return false
+  const k = TOWER_KINDS[kind]
+  s.gold -= cost
+  s.towers.push({
+    slot,
+    name: k.name,
+    art: k.art,
+    level: 1,
+    range: k.range,
+    damage: k.damage,
+    interval: k.interval,
+    cd: 0,
+    splash: k.splash,
+    slowHit: k.slowHit,
+  })
+  return true
+}
+
+export function upgradeTower(s: TdState, slot: number, cost: number): boolean {
+  const t = s.towers.find((x) => x.slot === slot)
+  if (!t || t.level >= 5 || s.gold < cost) return false
+  s.gold -= cost
+  t.level++
+  t.damage = Math.round(t.damage * 1.34)
+  t.range += 5
+  t.interval = Math.max(0.34, t.interval * 0.93)
+  return true
+}
+
+/** 沿路径推进，返回新坐标与是否抵达终点 */
+function advance(e: TdEnemy, dist: number): boolean {
+  let remain = dist
+  while (remain > 0 && e.seg < PATH.length - 1) {
+    const a = PATH[e.seg]
+    const b = PATH[e.seg + 1]
+    const len = Math.hypot(b.x - a.x, b.y - a.y)
+    const cur = e.t * len
+    const step = Math.min(remain, len - cur)
+    const nt = (cur + step) / len
+    e.t = nt
+    e.x = a.x + (b.x - a.x) * nt
+    e.y = a.y + (b.y - a.y) * nt
+    remain -= step
+    if (nt >= 1) {
+      e.seg++
+      e.t = 0
+    }
+  }
+  return e.seg >= PATH.length - 1
+}
+
+function spawn(s: TdState, item: TdWaveItem, seq: number) {
+  const hpScale = item.boss ? 1 : 1
+  s.enemies.push({
+    id: `e${seq}`,
+    name: item.name,
+    hp: Math.round(item.hp * hpScale),
+    maxHp: Math.round(item.hp * hpScale),
+    speed: item.speed,
+    seg: 0,
+    t: 0,
+    x: PATH[0].x,
+    y: PATH[0].y,
+    bounty: Math.round(item.hp * 0.16) + 6,
+    boss: !!item.boss,
+    slow: 0,
+  })
+}
+
+export interface TdTickResult {
+  /** 本帧产生的伤害飘字，供渲染使用 */
+  hits: { x: number; y: number; dmg: number; splash: boolean }[]
+  leaked: number
+  killed: number
+}
+
+export function tickTd(s: TdState, dt: number, waves: TdWaveItem[]): TdTickResult {
+  const res: TdTickResult = { hits: [], leaked: 0, killed: 0 }
+  if (s.over || s.pending) return res
+  s.time += dt
+
+  // 出怪
+  const wave = waves[s.waveIndex]
+  if (wave) {
+    if (s.spawned < wave.count) {
+      s.spawnTimer -= dt
+      if (s.spawnTimer <= 0) {
+        spawn(s, wave, s.spawned)
+        s.spawned++
+        s.spawnTimer = wave.gap
+      }
+    } else if (s.enemies.length === 0) {
+      if (s.waveIndex + 1 >= waves.length) {
+        s.over = true
+        s.win = true
+        return res
+      }
+      // 每波清完停下，等玩家选强化
+      s.waveIndex++
+      s.spawned = 0
+      s.spawnTimer = 0.6
+      s.pending = rollRelics(3)
+      return res
+    }
+  }
+
+  // 移动
+  for (let i = s.enemies.length - 1; i >= 0; i--) {
+    const e = s.enemies[i]
+    if (e.slow > 0) e.slow -= dt
+    const mul = e.slow > 0 ? 0.52 : 1
+    const reached = advance(e, e.speed * mul * dt)
+    if (reached) {
+      s.gateHp -= e.boss ? 3 : 1
+      s.enemies.splice(i, 1)
+      res.leaked++
+      if (s.gateHp <= 0) {
+        s.gateHp = 0
+        s.over = true
+        s.win = false
+        return res
+      }
+    }
+  }
+
+  // 塔攻击
+  for (const t of s.towers) {
+    t.cd -= dt
+    if (t.cd > 0) continue
+    const slot = SLOTS[t.slot]
+    const range = t.range * s.rangeMul
+    let best: TdEnemy | null = null
+    let bestSeg = -1
+    for (const e of s.enemies) {
+      if (Math.hypot(e.x - slot.x, e.y - slot.y) > range) continue
+      // 优先打走得最远的，避免漏怪
+      if (e.seg > bestSeg || (e.seg === bestSeg && best && e.t > best.t)) {
+        best = e
+        bestSeg = e.seg
+      }
+    }
+    if (!best) continue
+
+    t.cd = t.interval / s.speedMul
+    const targets: TdEnemy[] = [best]
+    if (t.splash > 0) {
+      for (const e of s.enemies) {
+        if (e === best) continue
+        if (Math.hypot(e.x - best.x, e.y - best.y) <= t.splash) targets.push(e)
+      }
+    }
+    let dmgSum = 0
+    for (const e of targets) {
+      const dmg = Math.round(t.damage * s.dmgMul)
+      e.hp -= dmg
+      dmgSum += dmg
+      const slow = Math.max(t.slowHit, s.globalSlow)
+      if (slow > 0) e.slow = Math.max(e.slow, slow)
+      if (e.hp <= 0) {
+        s.gold += Math.round(e.bounty * s.goldMul)
+        s.killed++
+        res.killed++
+        const idx = s.enemies.indexOf(e)
+        if (idx >= 0) s.enemies.splice(idx, 1)
+      }
+    }
+    res.hits.push({ x: best.x, y: best.y, dmg: dmgSum, splash: targets.length > 1 })
+  }
+
+  return res
+}
