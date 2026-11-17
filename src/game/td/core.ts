@@ -8,25 +8,81 @@ export interface Pt {
   y: number
 }
 
-/** S 形折返路径，敌人从顶部走向底部山门 */
-export const PATH: Pt[] = [
-  { x: 46, y: 86 },
-  { x: 322, y: 168 },
-  { x: 62, y: 300 },
-  { x: 330, y: 424 },
-  { x: 58, y: 556 },
-  { x: 330, y: 664 },
-  { x: 196, y: 792 },
-]
+export interface TdMap {
+  path: Pt[]
+  slots: Pt[]
+  bg: string
+  label: string
+}
 
-/** 可布阵的位置，避开路径 */
-export const SLOTS: Pt[] = [
-  { x: 150, y: 150 },
-  { x: 236, y: 236 },
-  { x: 138, y: 372 },
-  { x: 258, y: 356 },
-  { x: 150, y: 500 },
-  { x: 250, y: 598 },
+/** 三套地图对应三幕，路径与塔位各不相同 */
+export const MAPS: TdMap[] = [
+  {
+    label: '山门石阶',
+    bg: 'scene0',
+    path: [
+      { x: 46, y: 86 },
+      { x: 322, y: 168 },
+      { x: 62, y: 300 },
+      { x: 330, y: 424 },
+      { x: 58, y: 556 },
+      { x: 330, y: 664 },
+      { x: 196, y: 792 },
+    ],
+    slots: [
+      { x: 150, y: 150 },
+      { x: 236, y: 236 },
+      { x: 138, y: 372 },
+      { x: 258, y: 356 },
+      { x: 150, y: 500 },
+      { x: 250, y: 598 },
+    ],
+  },
+  {
+    label: '矿脉深处',
+    bg: 'scene1',
+    path: [
+      { x: 60, y: 100 },
+      { x: 332, y: 146 },
+      { x: 332, y: 300 },
+      { x: 58, y: 344 },
+      { x: 58, y: 502 },
+      { x: 332, y: 546 },
+      { x: 332, y: 700 },
+      { x: 196, y: 792 },
+    ],
+    slots: [
+      { x: 160, y: 182 },
+      { x: 242, y: 236 },
+      { x: 148, y: 396 },
+      { x: 250, y: 432 },
+      { x: 160, y: 606 },
+      { x: 248, y: 648 },
+    ],
+  },
+  {
+    label: '虚空裂隙',
+    bg: 'scene2',
+    path: [
+      { x: 196, y: 92 },
+      { x: 330, y: 190 },
+      { x: 330, y: 352 },
+      { x: 60, y: 352 },
+      { x: 60, y: 552 },
+      { x: 330, y: 552 },
+      { x: 330, y: 716 },
+      { x: 196, y: 792 },
+    ],
+    slots: [
+      { x: 252, y: 146 },
+      { x: 272, y: 272 },
+      { x: 128, y: 352 },
+      { x: 122, y: 452 },
+      { x: 198, y: 455 },
+      { x: 198, y: 560 },
+      { x: 266, y: 638 },
+    ],
+  },
 ]
 
 export interface TdEnemy {
@@ -155,6 +211,7 @@ export interface TdWaveItem {
 }
 
 export interface TdState {
+  map: TdMap
   towers: TdTower[]
   enemies: TdEnemy[]
   waveIndex: number
@@ -176,6 +233,8 @@ export interface TdState {
   shopBought: Record<string, number>
   /** 非空时暂停推进，等待玩家三选一 */
   pending: Relic[] | null
+  /** 局外战力转化出的塔成长倍率 */
+  powerMul: number
 }
 
 export const TOWER_KINDS = {
@@ -213,8 +272,9 @@ export const TOWER_KINDS = {
 
 export type TowerKind = keyof typeof TOWER_KINDS
 
-export function createTd(): TdState {
+export function createTd(map: TdMap = MAPS[0]): TdState {
   return {
+    map,
     towers: [],
     enemies: [],
     waveIndex: 0,
@@ -235,6 +295,7 @@ export function createTd(): TdState {
     globalSlow: 0,
     shopBought: {},
     pending: null,
+    powerMul: 1,
   }
 }
 
@@ -248,8 +309,8 @@ export function buildTower(s: TdState, slot: number, kind: TowerKind, cost: numb
     name: k.name,
     art: k.art,
     level: 1,
-    range: k.range,
-    damage: k.damage,
+    range: k.range * (0.9 + s.powerMul * 0.1),
+    damage: Math.round(k.damage * s.powerMul),
     interval: k.interval,
     cd: 0,
     splash: k.splash,
@@ -270,11 +331,11 @@ export function upgradeTower(s: TdState, slot: number, cost: number): boolean {
 }
 
 /** 沿路径推进，返回新坐标与是否抵达终点 */
-function advance(e: TdEnemy, dist: number): boolean {
+function advance(e: TdEnemy, dist: number, path: Pt[]): boolean {
   let remain = dist
-  while (remain > 0 && e.seg < PATH.length - 1) {
-    const a = PATH[e.seg]
-    const b = PATH[e.seg + 1]
+  while (remain > 0 && e.seg < path.length - 1) {
+    const a = path[e.seg]
+    const b = path[e.seg + 1]
     const len = Math.hypot(b.x - a.x, b.y - a.y)
     const cur = e.t * len
     const step = Math.min(remain, len - cur)
@@ -288,10 +349,11 @@ function advance(e: TdEnemy, dist: number): boolean {
       e.t = 0
     }
   }
-  return e.seg >= PATH.length - 1
+  return e.seg >= path.length - 1
 }
 
 function spawn(s: TdState, item: TdWaveItem, seq: number) {
+  const path = s.map.path
   const hpScale = item.boss ? 1 : 1
   s.enemies.push({
     id: `e${seq}`,
@@ -301,8 +363,8 @@ function spawn(s: TdState, item: TdWaveItem, seq: number) {
     speed: item.speed,
     seg: 0,
     t: 0,
-    x: PATH[0].x,
-    y: PATH[0].y,
+    x: path[0].x,
+    y: path[0].y,
     bounty: Math.round(item.hp * 0.16) + 6,
     boss: !!item.boss,
     slow: 0,
@@ -351,7 +413,7 @@ export function tickTd(s: TdState, dt: number, waves: TdWaveItem[]): TdTickResul
     const e = s.enemies[i]
     if (e.slow > 0) e.slow -= dt
     const mul = e.slow > 0 ? 0.52 : 1
-    const reached = advance(e, e.speed * mul * dt)
+    const reached = advance(e, e.speed * mul * dt, s.map.path)
     if (reached) {
       s.gateHp -= e.boss ? 3 : 1
       s.enemies.splice(i, 1)
@@ -369,7 +431,7 @@ export function tickTd(s: TdState, dt: number, waves: TdWaveItem[]): TdTickResul
   for (const t of s.towers) {
     t.cd -= dt
     if (t.cd > 0) continue
-    const slot = SLOTS[t.slot]
+    const slot = s.map.slots[t.slot]
     const range = t.range * s.rangeMul
     let best: TdEnemy | null = null
     let bestSeg = -1

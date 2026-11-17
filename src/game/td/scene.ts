@@ -4,9 +4,8 @@ import { Renderer } from '../../core/renderer'
 import { LayoutNode, layout, node } from '../../core/layout'
 import { THEME } from '../../ui/theme'
 import {
-  PATH,
+  MAPS,
   SHOP_ITEMS,
-  SLOTS,
   TOWER_KINDS,
   TdState,
   TdWaveItem,
@@ -26,10 +25,19 @@ function hit(n: { x: number; y: number; w: number; h: number }, x: number, y: nu
   return x >= n.x && x <= n.x + n.w && y >= n.y && y <= n.y + n.h
 }
 
-export function createTdScene(p: any, r: Renderer, s: number, audio: Audio, assets: Assets, waves: TdWaveItem[]) {
+export function createTdScene(
+  p: any,
+  r: Renderer,
+  s: number,
+  audio: Audio,
+  assets: Assets,
+  waves: TdWaveItem[],
+  mapIndex = 0,
+) {
   const W = p.width
   const H = p.height
-  const state: TdState = createTd()
+  const map = MAPS[Math.max(0, Math.min(MAPS.length - 1, mapIndex))]
+  const state: TdState = createTd(map)
 
   let phase: 'place' | 'run' | 'over' = 'place'
   let pickedSlot = -1
@@ -60,6 +68,16 @@ export function createTdScene(p: any, r: Renderer, s: number, audio: Audio, asse
   function toast(t: string) {
     toastText = t
     toastLife = 1.8
+  }
+
+  let waveList = waves
+
+  function setWaves(list: TdWaveItem[]) {
+    waveList = list
+  }
+
+  function setPower(mul: number) {
+    state.powerMul = Math.max(0.6, mul)
   }
 
   function setup(cb: (win: boolean) => void) {
@@ -133,8 +151,8 @@ export function createTdScene(p: any, r: Renderer, s: number, audio: Audio, asse
       }
     }
     // 场地上：点塔位
-    for (let i = 0; i < SLOTS.length; i++) {
-      const sl = SLOTS[i]
+    for (let i = 0; i < state.map.slots.length; i++) {
+      const sl = state.map.slots[i]
       if (Math.hypot(sl.x * s - x, sl.y * s - y) > 26 * s) continue
       const tower = state.towers.find((t) => t.slot === i)
       if (tower) {
@@ -162,7 +180,7 @@ export function createTdScene(p: any, r: Renderer, s: number, audio: Audio, asse
       if (floats[i].t <= 0) floats.splice(i, 1)
     }
     if (phase !== 'run') return
-    const res = tickTd(state, dt / 1000, waves)
+    const res = tickTd(state, dt / 1000, waveList)
     for (const h of res.hits) {
       floats.push({ x: h.x * s, y: h.y * s - 14 * s, t: 0.7, text: `-${h.dmg}`, color: h.splash ? THEME.xie.bright : THEME.state.hp })
     }
@@ -297,7 +315,7 @@ export function createTdScene(p: any, r: Renderer, s: number, audio: Audio, asse
     const f = field
 
     // 背景
-    const bg = assets.get('scene0')
+    const bg = assets.get(state.map.bg)
     if (bg && bg.width > 0) {
       const bs = Math.max(f.w / bg.width, f.h / bg.height)
       ctx.save()
@@ -317,8 +335,8 @@ export function createTdScene(p: any, r: Renderer, s: number, audio: Audio, asse
     ctx.strokeStyle = 'rgba(120,150,170,0.10)'
     ctx.lineWidth = 22 * s
     ctx.beginPath()
-    ctx.moveTo(PATH[0].x * s, PATH[0].y * s)
-    for (let i = 1; i < PATH.length; i++) ctx.lineTo(PATH[i].x * s, PATH[i].y * s)
+    ctx.moveTo(state.map.path[0].x * s, state.map.path[0].y * s)
+    for (let i = 1; i < state.map.path.length; i++) ctx.lineTo(state.map.path[i].x * s, state.map.path[i].y * s)
     ctx.stroke()
     ctx.strokeStyle = 'rgba(160,200,220,0.055)'
     ctx.lineWidth = 17 * s
@@ -326,7 +344,7 @@ export function createTdScene(p: any, r: Renderer, s: number, audio: Audio, asse
     ctx.restore()
 
     // 终点：山门
-    const end = PATH[PATH.length - 1]
+    const end = state.map.path[state.map.path.length - 1]
     r.circle(end.x * s, end.y * s, 16 * s, 'rgba(79,209,176,0.22)')
     r.text('山门', end.x * s, end.y * s, {
       size: 10 * s,
@@ -336,8 +354,8 @@ export function createTdScene(p: any, r: Renderer, s: number, audio: Audio, asse
     })
 
     // 塔位
-    for (let i = 0; i < SLOTS.length; i++) {
-      const sl = SLOTS[i]
+    for (let i = 0; i < state.map.slots.length; i++) {
+      const sl = state.map.slots[i]
       const tower = state.towers.find((t) => t.slot === i)
       const cx = sl.x * s
       const cy = sl.y * s
@@ -387,7 +405,7 @@ export function createTdScene(p: any, r: Renderer, s: number, audio: Audio, asse
 
     // 塔选择浮层
     if (pickedSlot >= 0) {
-      const sl = SLOTS[pickedSlot]
+      const sl = state.map.slots[pickedSlot]
       r.text('选一位弟子驻守', sl.x * s, sl.y * s - 34 * s, {
         size: 11 * s,
         color: THEME.text.gold,
@@ -420,8 +438,8 @@ export function createTdScene(p: any, r: Renderer, s: number, audio: Audio, asse
       align: 'right',
       baseline: 'middle',
     })
-    const wave = waves[state.waveIndex]
-    r.text(wave ? `第 ${state.waveIndex + 1}/${waves.length} 波` : '全部波次已清', goldCell.x + goldCell.w, goldCell.y + 26 * s, {
+    const wave = waveList[state.waveIndex]
+    r.text(wave ? `第 ${state.waveIndex + 1}/${waveList.length} 波` : '全部波次已清', goldCell.x + goldCell.w, goldCell.y + 26 * s, {
       size: 10 * s,
       color: THEME.text.muted,
       align: 'right',
@@ -505,5 +523,5 @@ export function createTdScene(p: any, r: Renderer, s: number, audio: Audio, asse
     }
   }
 
-  return { draw, tick, tapped, setup, state }
+  return { draw, tick, tapped, setup, state, setWaves, setPower }
 }

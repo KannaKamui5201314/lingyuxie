@@ -41,6 +41,9 @@ assets.load('foe3', 'art/foe3.jpg')
 assets.load('foe4', 'art/foe4.jpg')
 assets.load('foe5', 'art/foe5.jpg')
 assets.load('foe6', 'art/foe6.jpg')
+assets.load('foe7', 'art/foe7.jpg')
+assets.load('foe8', 'art/foe8.jpg')
+assets.load('foe9', 'art/foe9.jpg')
 assets.load('scene0', 'art/scene0.jpg')
 assets.load('scene1', 'art/scene1.jpg')
 assets.load('scene2', 'art/scene2.jpg')
@@ -97,19 +100,29 @@ const home = createHomeScene(
   ads,
 )
 const battle = createBattleScene(p, r, s, audio, assets, ads)
-const td = createTdScene(p, r, s, audio, assets, buildWaves())
+const tdScenes = [0, 1, 2].map((i) => createTdScene(p, r, s, audio, assets, buildWaves(), i))
+/** 幕与地图对应：一幕山门、二幕矿脉、三幕虚空 */
+const MAP_BY_STAGE = [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2]
+let td = tdScenes[0]
 ;(globalThis as any).__TD = td
 
-function buildWaves() {
+function buildWaves(mul = 1) {
+  const m = (v: number) => Math.round(v * mul)
   return [
-    { name: '青铜机傀', hp: 212, speed: 34, count: 6, gap: 1.0 },
-    { name: '游猎机傀', hp: 174, speed: 54, count: 8, gap: 0.78 },
-    { name: '重装机傀', hp: 531, speed: 26, count: 4, gap: 1.5 },
-    { name: '铸主', hp: 2150, speed: 22, count: 1, gap: 0, boss: true },
+    { name: '杂兵', hp: m(212), speed: 34, count: 6, gap: 1.0 },
+    { name: '疾行者', hp: m(174), speed: 54, count: 8, gap: 0.78 },
+    { name: '重甲', hp: m(531), speed: 26, count: 4, gap: 1.5 },
+    { name: '首领', hp: m(2150), speed: 22, count: 1, gap: 0, boss: true },
   ]
 }
 
 function startTd(d: Disciple, stage: Stage) {
+  const idx = Math.max(0, sect.stages.indexOf(stage))
+  td = tdScenes[MAP_BY_STAGE[Math.min(MAP_BY_STAGE.length - 1, idx)]]
+  td.setWaves(buildWaves((0.7 + (idx / 17) * 2.0) * (idx >= 12 ? 0.88 : 1)))
+  // 弟子越强，塔越强：把局外养成接进塔防
+  td.setPower(1 + (stage.power - 30) / 150)
+  ;(globalThis as any).__TD = td
   td.setup((win) => {
     const turns = 12
     const rw = rewardForStage(stage, win, turns)
