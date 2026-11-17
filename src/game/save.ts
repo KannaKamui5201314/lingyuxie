@@ -77,6 +77,7 @@ function reviveDisciples(saved: unknown, base: Disciple[]): Disciple[] {
       realmIndex: Math.max(0, Math.min(REALMS.length - 1, Math.floor(num(r.realmIndex, 0)))),
       progress: nonNeg(r.progress, 0),
       path: PATHS.has(r.path as string) ? (r.path as Path) : 'ling',
+      talent: typeof r.talent === 'number' ? Math.max(0.7, Math.min(1.4, r.talent)) : 1,
     })
   }
   return out.length > 0 ? out : base

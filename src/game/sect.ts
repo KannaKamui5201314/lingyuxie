@@ -26,12 +26,15 @@ export interface Disciple {
   /** 当前境界的修为进度 */
   progress: number
   path: Path
+  /** 天赋系数，同境界下战力有高下之分；老弟子默认为 1 */
+  talent?: number
 }
 
 const clampRealm = (i: number) => Math.max(0, Math.min(REALMS.length - 1, i))
 
 export function powerOf(d: Disciple): number {
-  return REALMS[clampRealm(d.realmIndex)].power
+  const base = REALMS[clampRealm(d.realmIndex)].power
+  return Math.round(base * (d.talent ?? 1))
 }
 
 export function realmName(d: Disciple): string {
@@ -319,6 +322,49 @@ export function doCheckin(sect: Sect): { day: number; reward: CheckinReward } | 
   sect.stones += reward.stones
   sect.cores += reward.cores
   return { day, reward }
+}
+
+export const MAX_DISCIPLES = 6
+export const RECRUIT_COST = 240
+
+const SURNAMES = ['沈', '顾', '白', '苏', '陆', '谢', '叶', '温', '江', '裴', '闻', '秦']
+const GIVEN = ['砚', '箬', '霜', '川', '舟', '烬', '砂', '铁', '爻', '钟', '鸦', '戌', '寅', '陌', '寒', '烛']
+
+function randomName(taken: Set<string>): string {
+  for (let i = 0; i < 40; i++) {
+    const n = SURNAMES[Math.floor(Math.random() * SURNAMES.length)] + GIVEN[Math.floor(Math.random() * GIVEN.length)]
+    if (!taken.has(n)) return n
+  }
+  return `无名${Math.floor(Math.random() * 90 + 10)}`
+}
+
+export function canRecruit(sect: Sect): { ok: boolean; reason?: string } {
+  if (sect.disciples.length >= MAX_DISCIPLES) return { ok: false, reason: '门中已满员' }
+  if (sect.stones < RECRUIT_COST) return { ok: false, reason: '灵石不足' }
+  return { ok: true }
+}
+
+/** 招募：境界决定资质，稀有度只在初始境界上体现 */
+export function recruitDisciple(sect: Sect): Disciple | null {
+  if (!canRecruit(sect).ok) return null
+  sect.stones -= RECRUIT_COST
+
+  const roll = Math.random()
+  const realmIndex = roll < 0.55 ? 0 : roll < 0.88 ? 1 : 2
+  const paths: Path[] = ['ling', 'xie', 'both']
+  const path = paths[Math.floor(Math.random() * paths.length)]
+
+  const taken = new Set(sect.disciples.map((d) => d.name))
+  const d: Disciple = {
+    id: `d${Date.now().toString(36)}${Math.floor(Math.random() * 99)}`,
+    name: randomName(taken),
+    realmIndex,
+    progress: 0,
+    path,
+    talent: Math.round((0.88 + Math.random() * 0.28) * 100) / 100,
+  }
+  sect.disciples.push(d)
+  return d
 }
 
 export const SHARE_DAILY_LIMIT = 3

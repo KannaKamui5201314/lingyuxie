@@ -91,7 +91,7 @@ await page.screenshot({ path: 'shots/04-home-disciples.png' })
 const brk = await page.evaluate(() => {
   const n = window.__LYX.cardNodes[1]
   const sc = Math.min(window.innerWidth / 375, 1.35)
-  return { x: n.x + n.w - 14 * sc - 29 * sc, y: n.y + 81 * sc }
+  return { x: n.x + n.w - 14 * sc - 27 * sc, y: n.y + 66 * sc }
 })
 await page.mouse.click(brk.x, brk.y)
 await page.waitForTimeout(450)

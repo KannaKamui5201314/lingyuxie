@@ -15,7 +15,11 @@ import {
   balanceOf,
   breakthrough,
   breakthroughCost,
+  MAX_DISCIPLES,
+  RECRUIT_COST,
   SHARE_REWARD_STONES,
+  canRecruit,
+  recruitDisciple,
   canBreakthrough,
   canCheckin,
   checkinDay,
@@ -92,6 +96,7 @@ export function createHomeScene(
   let checkinBtn: LayoutNode | null = null
   let checkinEntry: LayoutNode | null = null
   let shareEntry: LayoutNode | null = null
+  let recruitBtn: LayoutNode | null = null
 
   function showOffline(g: OfflineGain) {
     offline = g
@@ -149,9 +154,13 @@ export function createHomeScene(
   }
 
   function buildDisciplePanel(): LayoutNode[] {
-    const title = node({ h: 30 * s })
-    const rowH = 98 * s
-    const g = 9 * s
+    const title = node({ dir: 'row', h: 30 * s, align: 'center' })
+    const titleText = node({ grow: 1, h: 30 * s })
+    const recBtn = node({ w: 104 * s, h: 30 * s })
+    title.children = [titleText, recBtn]
+    recruitBtn = recBtn
+    const rowH = 78 * s
+    const g = 7 * s
     const list = node(
       { dir: 'column', gap: g, h: rowH * sect.disciples.length + g * Math.max(0, sect.disciples.length - 1) },
       [],
@@ -162,7 +171,7 @@ export function createHomeScene(
       cardNodes.push(c)
       list.children!.push(c)
     }
-    panelNodes = { title }
+    panelNodes = { title: titleText }
     return [title, list]
   }
 
@@ -209,6 +218,7 @@ export function createHomeScene(
     backBtn = null
     checkinEntry = null
     shareEntry = null
+    recruitBtn = null
     let kids: LayoutNode[]
     if (view === 'stages') kids = buildStagesPanel()
     else if (tab === 0) kids = buildSectPanel()
@@ -359,15 +369,33 @@ export function createHomeScene(
       return
     }
 
+    // 招募按钮在标题行，不属于任何卡片，必须在循环外判定
+    if (tab === 1 && recruitBtn && hit(recruitBtn, x, y)) {
+      const chk = canRecruit(sect)
+      if (!chk.ok) {
+        toast(chk.reason ?? '眼下无法招募')
+        return
+      }
+      const nd = recruitDisciple(sect)
+      if (nd) {
+        audio.play('win', 0.72)
+        p.vibrate(20)
+        onDirty()
+        rebuild()
+        toast(`招募到 ${nd.name} · ${realmName(nd)} · ${pathLabel(nd.path)}`)
+      }
+      return
+    }
+
     for (let i = 0; i < cardNodes.length; i++) {
       if (!hit(cardNodes[i], x, y)) continue
       if (tab === 1) {
         const d = sect.disciples[i]
         if (!d) break
         const card = cardNodes[i]
-        const btnW = 58 * s
+        const btnW = 54 * s
         const bx = card.x + card.w - 14 * s - btnW
-        const by = card.y + 70 * s
+        const by = card.y + 56 * s
         if (canBreakthrough(d) && x >= bx && x <= bx + btnW && y >= by && y <= by + 22 * s) {
           if (breakthrough(d, sect)) {
             p.vibrate(20)
@@ -578,7 +606,7 @@ export function createHomeScene(
 
   function drawDisciples() {
     const title = panelNodes.title
-    r.text(`门下弟子 ${sect.disciples.length}`, title.x, title.y + title.h / 2, {
+    r.text(`门下弟子 ${sect.disciples.length}/${MAX_DISCIPLES}`, title.x, title.y + title.h / 2, {
       size: 18 * s,
       color: THEME.text.primary,
       weight: 500,
@@ -591,13 +619,13 @@ export function createHomeScene(
       const tagColor = d.path === 'ling' ? THEME.ling : d.path === 'xie' ? THEME.xie : null
       const pw = powerOf(d)
 
-      r.text(d.name, c.x + 14 * s, c.y + 21 * s, {
-        size: 16 * s,
+      r.text(d.name, c.x + 14 * s, c.y + 18 * s, {
+        size: 15 * s,
         color: THEME.text.primary,
         weight: 500,
         baseline: 'middle',
       })
-      r.text(realmName(d), c.x + c.w - 14 * s, c.y + 21 * s, {
+      r.text(realmName(d), c.x + c.w - 14 * s, c.y + 18 * s, {
         size: FONT.small * s,
         color: THEME.text.secondary,
         align: 'right',
@@ -605,7 +633,7 @@ export function createHomeScene(
       })
 
       const tagW = 40 * s
-      const tagY = c.y + 38 * s
+      const tagY = c.y + 34 * s
       if (tagColor) {
         r.roundRect(c.x + 14 * s, tagY, tagW, 17 * s, 8.5 * s, d.path === 'ling' ? 'rgba(79,209,176,0.16)' : 'rgba(74,158,232,0.16)')
         r.text(pathLabel(d.path), c.x + 14 * s + tagW / 2, tagY + 8.5 * s, {
@@ -624,7 +652,7 @@ export function createHomeScene(
         })
       }
 
-      r.text(`战力 ${pw}`, c.x + 62 * s, tagY + 8.5 * s, {
+      r.text(`战力 ${pw}`, c.x + 58 * s, tagY + 7.5 * s, {
         size: 11 * s,
         color: THEME.text.gold,
         baseline: 'middle',
@@ -640,18 +668,18 @@ export function createHomeScene(
       const need = realmNeed(d)
       const ratio = peak ? 1 : Math.min(1, d.progress / need)
       const barW = c.w - 28 * s - 64 * s
-      const barY = c.y + 66 * s
+      const barY = c.y + 56 * s
       r.roundRect(c.x + 14 * s, barY, barW, 5 * s, 2.5 * s, THEME.bg.raised)
       if (ratio > 0.001) {
         r.roundRect(c.x + 14 * s, barY, Math.max(2.5 * s, barW * ratio), 5 * s, 2.5 * s, THEME.ling.base)
       }
 
       if (canBreakthrough(d)) {
-        const btnW = 58 * s
+        const btnW = 54 * s
         const bx = c.x + c.w - 14 * s - btnW
-        const by = c.y + 70 * s
-        r.roundRect(bx, by, btnW, 22 * s, 6 * s, 'rgba(123,240,208,0.2)')
-        r.text(`突破 ${breakthroughCost(d)}`, bx + btnW / 2, by + 11 * s, {
+        const by = c.y + 56 * s
+        r.roundRect(bx, by, btnW, 20 * s, 6 * s, 'rgba(123,240,208,0.2)')
+        r.text(`突破 ${breakthroughCost(d)}`, bx + btnW / 2, by + 10 * s, {
           size: 10 * s,
           color: THEME.ling.bright,
           align: 'center',
@@ -666,6 +694,19 @@ export function createHomeScene(
         })
       }
     })
+
+    // 招募按钮
+    if (recruitBtn) {
+      const rec = canRecruit(sect)
+      const full = sect.disciples.length >= MAX_DISCIPLES
+      r.roundRect(recruitBtn.x, recruitBtn.y, recruitBtn.w, recruitBtn.h, 8 * s, full ? THEME.bg.raised : 'rgba(232,193,112,0.16)')
+      r.text(full ? '门中已满' : `广纳门人 ${RECRUIT_COST}`, recruitBtn.x + recruitBtn.w / 2, recruitBtn.y + recruitBtn.h / 2, {
+        size: 11.5 * s,
+        color: full ? THEME.text.muted : rec.ok ? THEME.text.gold : THEME.text.muted,
+        align: 'center',
+        baseline: 'middle',
+      })
+    }
   }
 
   function drawArts() {
@@ -1092,6 +1133,9 @@ export function createHomeScene(
       },
       get shareEntry() {
         return shareEntry
+      },
+      get recruitBtn() {
+        return recruitBtn
       },
       get checkinBtn() {
         return checkinBtn
