@@ -10,6 +10,8 @@ export interface Skill {
   power: number
   /** 攻击时按伤害比例回血 */
   drain?: number
+  /** 无视护盾，直接打血 */
+  pierce?: boolean
   desc: string
 }
 

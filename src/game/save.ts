@@ -112,6 +112,7 @@ function revive(raw: Rec): Sect {
     stages: mergeStageProgress(raw.stages, base.stages),
     checkin: reviveCheckin(raw.checkin, base.checkin),
     share: reviveShare(raw.share, base.share),
+    guide: Math.max(0, Math.min(3, Math.floor(num(raw.guide, 0)))),
   }
 }
 

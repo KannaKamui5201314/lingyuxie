@@ -69,6 +69,7 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
 
   let battleSeed = (Date.now() & 0xffff) || 7
   let battleStage = 0
+  let showSkillHint = false
   let battle: BattleState = createBattle(battleSeed, cloneUnit(playerUnit), cloneUnit(enemyUnit))
   let floats: FloatText[] = []
   let phase: 'input' | 'enemy' | 'over' = 'input'
@@ -150,12 +151,14 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
     seed: number,
     stageIndex = 0,
     retreatCb?: () => void,
+    firstBattle = false,
   ) {
     playerUnit = cloneUnit(player)
     enemyUnit = cloneUnit(enemy)
     onEnd = cb
     onRetreat = retreatCb ?? null
     battleStage = stageIndex
+    showSkillHint = firstBattle
     reset(seed)
   }
 
@@ -738,6 +741,16 @@ export function createBattleScene(p: Platform, r: Renderer, s: number, audio: Au
 
     // 操作区：永远展示己方技能，敌方回合只是置灰
     r.rect(0, actionBar.y - 0.5, W, 0.5, THEME.bg.line)
+
+    if (showSkillHint && battle.turn <= 1 && !battle.over) {
+      const pulse = 0.55 + 0.45 * Math.sin(time * 0.004)
+      r.text('点下方技能出招', W / 2, actionBar.y - 16 * s, {
+        size: 12 * s,
+        color: `rgba(123,240,208,${pulse.toFixed(2)})`,
+        align: 'center',
+        baseline: 'middle',
+      })
+    }
     drawSkillButtons(ally)
 
     const canAct = phase === 'input' && !battle.over

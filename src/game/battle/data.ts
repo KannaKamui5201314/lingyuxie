@@ -64,6 +64,16 @@ export const SKILLS: Record<string, Skill> = {
     power: 1.5,
     desc: '超频运转，接下来两次攻击伤害提升',
   },
+  lieshan: {
+    id: 'lieshan',
+    name: '裂甲重击',
+    kind: 'attack',
+    cost: { energy: 3 },
+    cooldown: 2,
+    power: 1.5,
+    pierce: true,
+    desc: '击碎护体灵光，无视护盾',
+  },
   xukong: {
     id: 'xukong',
     name: '虚空侵蚀',
@@ -71,7 +81,7 @@ export const SKILLS: Record<string, Skill> = {
     cost: { energy: 3 },
     cooldown: 3,
     power: 1.55,
-    drain: 0.55,
+    drain: 0.26,
     desc: '侵蚀血肉，汲取生机',
   },
   zhuangjia: {

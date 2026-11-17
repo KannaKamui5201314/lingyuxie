@@ -86,9 +86,9 @@ export function canUse(u: Unit, skill: Skill): boolean {
   return true
 }
 
-function dealDamage(target: Unit, dmg: number): number {
+function dealDamage(target: Unit, dmg: number, pierce = false): number {
   let remain = dmg
-  if (target.shield > 0) {
+  if (!pierce && target.shield > 0) {
     const absorbed = Math.min(target.shield, remain)
     target.shield -= absorbed
     remain -= absorbed
@@ -112,7 +112,7 @@ function castSkill(s: BattleState, actor: Unit, skill: Skill, targetId: string) 
     const target = unitById(s, targetId) ?? actor
     const raw = actor.atk * skill.power * actor.buff * (0.9 + rand(s) * 0.2)
     const dmg = Math.max(1, Math.round(raw) - target.def)
-    const dealt = dealDamage(target, dmg)
+    const dealt = dealDamage(target, dmg, skill.pierce)
     push(s, { turn: s.turn, actor: actor.id, skill: skill.id, target: target.id, damage: dealt })
     if (skill.drain && dealt > 0) {
       const before = actor.hp

@@ -298,6 +298,10 @@ export function createHomeScene(
         audio.play('tap', 0.5)
         view = 'tabs'
         if (tab !== i) tab = i
+        if (i === 1 && sect.guide === 2) {
+          sect.guide = 3
+          onDirty()
+        }
         rebuild()
         return
       }
@@ -783,6 +787,11 @@ export function createHomeScene(
       if (active) {
         const pulse = 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(time * 0.002))
         r.circle(c.x + c.w / 2, c.y + c.h - 6 * s, 2.2 * s, `rgba(123,240,208,${pulse.toFixed(3)})`)
+      }
+      // 首胜后提示去弟子面板突破
+      if (i === 1 && sect.guide === 2) {
+        const pulse = 0.5 + 0.5 * Math.sin(time * 0.005)
+        r.circle(c.x + c.w / 2 + 22 * s, c.y + 14 * s, 3 * s, `rgba(224,92,92,${(0.5 + pulse * 0.5).toFixed(2)})`)
       }
     })
   }

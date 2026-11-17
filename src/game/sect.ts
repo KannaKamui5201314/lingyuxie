@@ -16,7 +16,7 @@ export const REALMS: Realm[] = [
   { name: '炼气七层', power: 36, need: 110 },
   { name: '筑基一层', power: 50, need: 160 },
   { name: '筑基五层', power: 66, need: 220 },
-  { name: '金丹初成', power: 84, need: 9999 },
+  { name: '金丹初成', power: 96, need: 9999 },
 ]
 
 export interface Disciple {
@@ -95,6 +95,8 @@ export interface Stage {
   stones: number
   cores: number
   cleared: boolean
+  /** 幕次，缺省为第一幕 */
+  act?: number
 }
 
 export interface Checkin {
@@ -123,6 +125,8 @@ export interface Sect {
   stages: Stage[]
   checkin: Checkin
   share: ShareState
+  /** 新手引导进度：0 未开始 / 1 已进战斗 / 2 已首胜 / 3 完成 */
+  guide: number
 }
 
 export function pathLabel(p: Path): string {
@@ -155,6 +159,7 @@ export function createSect(): Sect {
     ],
     checkin: { lastDate: '', streak: 0 },
     share: { date: '', count: 0 },
+    guide: 0,
     stages: [
       {
         id: 's1',
@@ -180,7 +185,7 @@ export function createSect(): Sect {
         id: 's3',
         name: '第三相 · 齿轮之潮',
         subtitle: '成群的游猎机傀自裂隙涌出',
-        power: 54,
+        power: 46,
         insight: 26,
         stones: 70,
         cores: 1,
@@ -190,7 +195,7 @@ export function createSect(): Sect {
         id: 's4',
         name: '第四相 · 铁幕之下',
         subtitle: '重装机傀守着一条废弃灵脉',
-        power: 68,
+        power: 58,
         insight: 38,
         stones: 100,
         cores: 2,
@@ -205,6 +210,61 @@ export function createSect(): Sect {
         stones: 160,
         cores: 3,
         cleared: false,
+      },
+      {
+        id: 's6',
+        name: '第六相 · 潮起',
+        subtitle: '灵潮漫过断崖，机械开始呼吸',
+        power: 96,
+        insight: 56,
+        stones: 96,
+        cores: 2,
+        cleared: false,
+        act: 2,
+      },
+      {
+        id: 's7',
+        name: '第七相 · 蚀骨',
+        subtitle: '灵骸从地层深处爬出来',
+        power: 110,
+        insight: 62,
+        stones: 108,
+        cores: 2,
+        cleared: false,
+        act: 2,
+      },
+      {
+        id: 's8',
+        name: '第八相 · 铸城',
+        subtitle: '整座机械之城开始转动',
+        power: 126,
+        insight: 70,
+        stones: 124,
+        cores: 3,
+        cleared: false,
+        act: 2,
+      },
+      {
+        id: 's9',
+        name: '第九相 · 裂界',
+        subtitle: '虚空被撕开一道口子',
+        power: 140,
+        insight: 78,
+        stones: 142,
+        cores: 3,
+        cleared: false,
+        act: 2,
+      },
+      {
+        id: 's10',
+        name: '第十相 · 铸主',
+        subtitle: '与造物者对视',
+        power: 156,
+        insight: 96,
+        stones: 180,
+        cores: 5,
+        cleared: false,
+        act: 2,
       },
     ],
   }
@@ -323,7 +383,10 @@ export function makePlayerUnit(d: Disciple, sect: Sect, seed: number): Unit {
     .slice(0, 3)
 
   const pw = powerOf(d)
-  const hp = 88 + Math.round(pw * 1.15)
+  // 功法提升攻伐与气血，器械提升护体与耐久——否则“学功法”只有技能没有成长
+  const learned = sect.arts.filter((a) => a.learned).length
+  const built = sect.machines.filter((m) => m.built).length
+  const hp = 88 + Math.round(pw * 1.15) + learned * 9 + built * 11
   return {
     id: `p-${d.id}`,
     name: d.name,
@@ -335,8 +398,8 @@ export function makePlayerUnit(d: Disciple, sect: Sect, seed: number): Unit {
     maxLing: 10,
     energy: d.path === 'ling' ? 1 : 4,
     maxEnergy: 10,
-    atk: 11 + Math.round(pw * 0.24),
-    def: 4 + Math.round(pw * 0.07),
+    atk: 11 + Math.round(pw * 0.24) + learned * 2,
+    def: 4 + Math.round(pw * 0.07) + built,
     speed: 10 + Math.round(pw * 0.05) + (seed % 2),
     shield: 0,
     buff: 1,
@@ -348,17 +411,22 @@ export function makePlayerUnit(d: Disciple, sect: Sect, seed: number): Unit {
 /** 敌人强度跟随出战弟子战力浮动 */
 export function makeEnemyUnit(playerPower: number, stageIndex = 0): Unit {
   const tier = Math.max(0, Math.floor((playerPower - 28) / 12))
-  const stage = Math.min(3, Math.floor(stageIndex * 0.75))
+  // 显式映射，避免关卡增多后自动换算错位
+  const KIND_BY_STAGE = [0, 0, 1, 2, 3, 4, 4, 5, 5, 6]
+  const stage = KIND_BY_STAGE[Math.min(KIND_BY_STAGE.length - 1, Math.max(0, stageIndex))]
 
   // 四种敌人：越往后越难缠，而不是只涨数值
   const kinds = [
     { name: '青铜机傀', art: 'foe0', hp: 118, atk: 12, def: 8, speed: 8, skills: ['paoji', 'guozai'] },
-    { name: '重装机傀', art: 'foe1', hp: 142, atk: 13, def: 12, speed: 6, skills: ['paoji', 'zhuangjia', 'guozai'] },
+    { name: '重装机傀', art: 'foe1', hp: 138, atk: 12, def: 8, speed: 6, skills: ['paoji', 'zhuangjia', 'guozai'] },
     { name: '游猎机傀', art: 'foe2', hp: 112, atk: 15, def: 7, speed: 12, skills: ['paoji', 'guozai', 'zhuangjia'] },
-    { name: '虚空造物', art: 'foe3', hp: 150, atk: 14, def: 9, speed: 9, skills: ['xukong', 'paoji', 'guozai'] },
+    { name: '虚空造物', art: 'foe3', hp: 128, atk: 12, def: 7, speed: 9, skills: ['xukong', 'paoji', 'guozai'] },
+    { name: '灵潮侵蚀体', art: 'foe4', hp: 132, atk: 12, def: 7, speed: 11, skills: ['lieshan', 'paoji'] },
+    { name: '蚀骨灵骸', art: 'foe5', hp: 152, atk: 13, def: 8, speed: 8, skills: ['xukong', 'zhuangjia', 'guozai'] },
+    { name: '铸主', art: 'foe6', hp: 156, atk: 12, def: 8, speed: 9, skills: ['lieshan', 'guozai'] },
   ]
   const k = kinds[stage]
-  const scale = 1 + tier * 0.11
+  const scale = 1 + tier * 0.24
   const hp = Math.round(k.hp * scale)
 
   return {

@@ -37,6 +37,9 @@ assets.load('foe0', 'art/foe.jpg')
 assets.load('foe1', 'art/foe1.jpg')
 assets.load('foe2', 'art/foe2.jpg')
 assets.load('foe3', 'art/foe3.jpg')
+assets.load('foe4', 'art/foe4.jpg')
+assets.load('foe5', 'art/foe5.jpg')
+assets.load('foe6', 'art/foe6.jpg')
 assets.load('scene0', 'art/scene0.jpg')
 assets.load('scene1', 'art/scene1.jpg')
 assets.load('scene2', 'art/scene2.jpg')
@@ -93,6 +96,8 @@ function startBattle(d: Disciple, stage: Stage) {
   const player = makePlayerUnit(d, sect, sect.insight)
   const enemy = makeEnemyUnit(stage.power, Math.max(0, sect.stages.indexOf(stage)))
   const seed = (Date.now() & 0xffff) || 7
+  const firstBattle = sect.guide === 0
+  if (firstBattle) sect.guide = 1
   battle.setup(
     player,
     enemy,
@@ -104,6 +109,10 @@ function startBattle(d: Disciple, stage: Stage) {
       if (win) {
         stage.cleared = true
         gainProgress(d, 12 + Math.floor(stage.power / 12))
+        if (sect.guide < 2) {
+          sect.guide = 2
+          home.toast('修为攒够了，去「弟子」里突破境界')
+        }
       } else {
         gainProgress(d, 3)
       }
@@ -123,6 +132,7 @@ function startBattle(d: Disciple, stage: Stage) {
       home.toast('已退回山门')
       phase = 'home'
     },
+    firstBattle,
   )
   phase = 'battle'
   p.vibrate(12)
