@@ -375,13 +375,15 @@ function spawn(s: TdState, item: TdWaveItem, seq: number) {
 
 export interface TdTickResult {
   /** 本帧产生的伤害飘字，供渲染使用 */
-  hits: { x: number; y: number; dmg: number; splash: boolean; from?: Pt; support?: boolean }[]
+  hits: { x: number; y: number; dmg: number; splash: boolean; from?: Pt; support?: boolean; id?: string }[]
+  /** 本帧击杀位置，渲染层用来做爆散特效 */
+  deaths: { x: number; y: number; boss: boolean }[]
   leaked: number
   killed: number
 }
 
 export function tickTd(s: TdState, dt: number, waves: TdWaveItem[]): TdTickResult {
-  const res: TdTickResult = { hits: [], leaked: 0, killed: 0 }
+  const res: TdTickResult = { hits: [], deaths: [], leaked: 0, killed: 0 }
   if (s.over || s.pending) return res
   s.time += dt
 
@@ -477,6 +479,7 @@ export function tickTd(s: TdState, dt: number, waves: TdWaveItem[]): TdTickResul
         s.gold += Math.round(e.bounty * s.goldMul)
         s.killed++
         res.killed++
+        res.deaths.push({ x: e.x, y: e.y, boss: e.boss })
         const idx = s.enemies.indexOf(e)
         if (idx >= 0) s.enemies.splice(idx, 1)
       }
@@ -488,6 +491,7 @@ export function tickTd(s: TdState, dt: number, waves: TdWaveItem[]): TdTickResul
       splash: targets.length > 1,
       from: support ? { x: slot.x, y: slot.y } : undefined,
       support,
+      id: best.id,
     })
   }
 

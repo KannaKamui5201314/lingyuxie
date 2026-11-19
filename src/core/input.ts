@@ -10,6 +10,7 @@ export interface TapEvent extends Point {
 }
 
 type TapHandler = (e: TapEvent) => void
+type PointHandler = (e: Point) => void
 
 /**
  * 把微信触摸和浏览器指针统一成 tap。
@@ -20,6 +21,8 @@ export class Input {
   private downX = 0
   private downY = 0
   private handlers: TapHandler[] = []
+  private downHandlers: PointHandler[] = []
+  private upHandlers: PointHandler[] = []
   private active = false
 
   constructor(isWechat: boolean, target?: any) {
@@ -49,11 +52,13 @@ export class Input {
     this.downAt = Date.now()
     this.downX = x
     this.downY = y
+    for (const h of this.downHandlers) h({ x, y })
   }
 
   private release(x: number, y: number) {
     if (!this.active) return
     this.active = false
+    for (const h of this.upHandlers) h({ x, y })
     const dx = x - this.downX
     const dy = y - this.downY
     const dist = Math.sqrt(dx * dx + dy * dy)
@@ -66,6 +71,21 @@ export class Input {
     this.handlers.push(h)
     return () => {
       this.handlers = this.handlers.filter((x) => x !== h)
+    }
+  }
+
+  /** 按下即触发：给按钮/卡片做实时按压反馈 */
+  onDown(h: PointHandler) {
+    this.downHandlers.push(h)
+    return () => {
+      this.downHandlers = this.downHandlers.filter((x) => x !== h)
+    }
+  }
+
+  onUp(h: PointHandler) {
+    this.upHandlers.push(h)
+    return () => {
+      this.upHandlers = this.upHandlers.filter((x) => x !== h)
     }
   }
 }

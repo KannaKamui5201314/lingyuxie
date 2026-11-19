@@ -6,6 +6,7 @@ import { Audio } from './core/audio'
 import { Assets } from './core/assets'
 import { Ads } from './core/ads'
 import { THEME, scaleFor } from './ui/theme'
+import { press } from './ui/motion'
 import { renderTitle, renderChapter } from './game/title'
 import { createHomeScene } from './game/home'
 import { createBattleScene } from './game/battle/scene'
@@ -30,6 +31,9 @@ const input = new Input(p.isWechat, p.canvas)
 const audio = new Audio(p.isWechat, p.assetBase)
 const assets = new Assets(p.isWechat, p.assetBase)
 const ads = new Ads(p.isWechat)
+/** 激励视频广告位 ID：微信后台「流量主 → 广告位管理」创建后填在这里，留空则真机不展示 */
+const AD_UNIT_ID = ''
+ads.setUnitId(AD_UNIT_ID)
 
 // 右上角“转发”菜单，标题就是玩家在聊天里看到的卡片文案
 p.enableShareMenu('昆仑山门已开，来与我一同推演因果')
@@ -116,6 +120,17 @@ function buildWaves(mul = 1) {
   ]
 }
 
+/** 已通关的关卡重刷只给三成奖励，避免无限重刷白颟资源 */
+function stageReward(stage: Stage, win: boolean, turns: number) {
+  const rw = rewardForStage(stage, win, turns)
+  if (win && stage.cleared) {
+    rw.insight = Math.round(rw.insight * 0.3)
+    rw.stones = Math.round(rw.stones * 0.3)
+    rw.cores = 0
+  }
+  return rw
+}
+
 function startTd(d: Disciple, stage: Stage) {
   const idx = Math.max(0, sect.stages.indexOf(stage))
   td = tdScenes[MAP_BY_STAGE[Math.min(MAP_BY_STAGE.length - 1, idx)]]
@@ -125,25 +140,27 @@ function startTd(d: Disciple, stage: Stage) {
   ;(globalThis as any).__TD = td
   td.setup((win) => {
     const turns = 12
-    const rw = rewardForStage(stage, win, turns)
+    const rw = stageReward(stage, win, turns)
     sect.insight += rw.insight
     sect.stones += rw.stones
     sect.cores += rw.cores
+    let guideHint = false
     if (win) {
       stage.cleared = true
       gainProgress(d, 12 + Math.floor(stage.power / 12))
       if (sect.guide < 2) {
         sect.guide = 2
-        home.toast('修为攒够了，去「弟子」里突破境界')
+        guideHint = true
       }
     } else {
       gainProgress(d, 3)
     }
     saveSect(p, sect)
     home.refresh()
+    // 引导提示并进结算提示，否则先写的那条会被后写的盖掉
     home.toast(
       win
-        ? `守住 · ${stage.name}｜修为 +${rw.insight} 灵石 +${rw.stones}`
+        ? `守住 · ${stage.name}｜修为 +${rw.insight} 灵石 +${rw.stones}${guideHint ? '｜可去「弟子」突破' : ''}`
         : `失守 · 修为 +${rw.insight} 灵石 +${rw.stones}`,
     )
     phase = 'home'
@@ -163,16 +180,17 @@ function startBattle(d: Disciple, stage: Stage) {
     player,
     enemy,
     (win, turns) => {
-      const rw = rewardForStage(stage, win, turns)
+      const rw = stageReward(stage, win, turns)
       sect.insight += rw.insight
       sect.stones += rw.stones
       sect.cores += rw.cores
+      let guideHint = false
       if (win) {
         stage.cleared = true
         gainProgress(d, 12 + Math.floor(stage.power / 12))
         if (sect.guide < 2) {
           sect.guide = 2
-          home.toast('修为攒够了，去「弟子」里突破境界')
+          guideHint = true
         }
       } else {
         gainProgress(d, 3)
@@ -181,7 +199,7 @@ function startBattle(d: Disciple, stage: Stage) {
       home.refresh()
       home.toast(
         win
-          ? `胜 · ${stage.name}｜修为 +${rw.insight} 灵石 +${rw.stones}${rw.cores ? ' 机关核 +' + rw.cores : ''}`
+          ? `胜 · ${stage.name}｜修为 +${rw.insight} 灵石 +${rw.stones}${rw.cores ? ' 机关核 +' + rw.cores : ''}${guideHint ? '｜可去「弟子」突破' : ''}`
           : `败 · 修为 +${rw.insight} 灵石 +${rw.stones}`,
       )
       phase = 'home'
@@ -207,6 +225,12 @@ const stars = Array.from({ length: 72 }, (_, i) => ({
   speed: 0.5 + Renderer.rand(i * 17.1) * 0.9,
 }))
 
+/** 点击涟漪：任何界面都有一圈即时的视觉回应 */
+const ripples: { x: number; y: number; at: number }[] = []
+
+input.onDown((e) => press.begin(e.x, e.y))
+input.onUp(() => press.end())
+
 function drawStarfield(time: number) {
   r.clear(THEME.bg.deep)
   for (const st of stars) {
@@ -216,6 +240,9 @@ function drawStarfield(time: number) {
 }
 
 input.onTap((e) => {
+  press.tap(e.x, e.y)
+  ripples.push({ x: e.x, y: e.y, at: Date.now() })
+
   if (phase === 'title') {
     audio.play('tap', 0.55)
     phase = 'chapter'
@@ -243,10 +270,7 @@ function update(_dt: number, now: number) {
   if (phase === 'td') td.tick(dt)
 }
 
-function render() {
-  const time = elapsed
-  if (phase === 'chapter' && time > homeAt) phase = 'home'
-
+function drawPhase(time: number) {
   if (phase === 'home') {
     if (pendingToast) {
       home.toast(pendingToast)
@@ -271,6 +295,55 @@ function render() {
   drawStarfield(time)
   if (phase === 'title') renderTitle(r, p, s, time)
   else renderChapter(r, p, s, Math.min(1, (time - chapterAt) / 800))
+}
+
+let lastPhase: Phase = phase
+let phaseAt = 0
+
+/** 全局叠加层：点击涟漪 + 场景切换淡入 */
+function drawOverlay(time: number) {
+  const ctx = r.ctx
+  const now = Date.now()
+
+  for (let i = ripples.length - 1; i >= 0; i--) {
+    const rp = ripples[i]
+    const age = now - rp.at
+    if (age > 380) {
+      ripples.splice(i, 1)
+      continue
+    }
+    const t = age / 380
+    const a = (1 - t) * 0.42
+    ctx.save()
+    ctx.strokeStyle = `rgba(226,244,255,${a.toFixed(3)})`
+    ctx.lineWidth = 1.5
+    ctx.beginPath()
+    ctx.arc(rp.x, rp.y, 5 + 24 * (1 - Math.pow(1 - t, 3)), 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.restore()
+  }
+
+  // 切换场景时从黑场淡入，避免硬切
+  const fade = 1 - Math.min(1, Math.max(0, (time - phaseAt) / 240))
+  if (fade > 0.005) {
+    ctx.save()
+    ctx.globalAlpha = fade
+    ctx.fillStyle = THEME.bg.deep
+    ctx.fillRect(0, 0, p.width, p.height)
+    ctx.restore()
+  }
+}
+
+function render() {
+  const time = elapsed
+  if (phase === 'chapter' && time > homeAt) phase = 'home'
+
+  if (phase !== lastPhase) {
+    lastPhase = phase
+    phaseAt = time
+  }
+  drawPhase(time)
+  drawOverlay(time)
 }
 
 new Loop(1000 / 30, update, render, p.requestFrame).start()

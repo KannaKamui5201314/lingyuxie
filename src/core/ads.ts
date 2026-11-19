@@ -14,7 +14,20 @@ export type AdOutcome = 'rewarded' | 'skipped' | 'unavailable'
 export class Ads {
   private cache = new Map<string, any>()
 
-  constructor(private readonly isWechat: boolean) {}
+  /** 微信开发者工具里没有广告环境，按开发态处理 */
+  private readonly devtools: boolean
+
+  constructor(private readonly isWechat: boolean) {
+    this.devtools =
+      isWechat &&
+      (() => {
+        try {
+          return wx.getSystemInfoSync().platform === 'devtools'
+        } catch {
+          return false
+        }
+      })()
+  }
 
   /** 广告位 ID 从后台「流量主 → 广告位管理」获取，留空则走开发模式 */
   private unitId = ''
@@ -28,8 +41,10 @@ export class Ads {
   }
 
   showRewarded(): Promise<AdOutcome> {
-    // 浏览器或未配置广告位：直接放行，保证功能可测
-    if (!this.ready) return Promise.resolve('rewarded')
+    // 浏览器与开发者工具：没有广告 SDK，直接放行保证功能可测
+    if (!this.isWechat || this.devtools) return Promise.resolve('rewarded')
+    // 真机未配置广告位 ID：不能白送双倍奖励，交给调用方兑底提示
+    if (!this.unitId) return Promise.resolve('unavailable')
 
     let ad = this.cache.get(this.unitId)
     if (!ad) {
