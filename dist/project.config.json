@@ -1,0 +1,13 @@
+{
+  "appid": "wx0e65effd142d7eb9",
+  "projectname": "灵与械",
+  "compileType": "game",
+  "libVersion": "latest",
+  "setting": {
+    "es6": true,
+    "enhance": true,
+    "minify": true,
+    "urlCheck": false,
+    "ignoreUploadUnusedFiles": true
+  }
+}
