@@ -105,6 +105,7 @@ export interface TdEnemy {
 
 export interface TdTower {
   slot: number
+  kind: TowerKind
   name: string
   art: string
   level: number
@@ -237,6 +238,8 @@ export interface TdState {
   pending: Relic[] | null
   /** 局外战力转化出的塔成长倍率 */
   powerMul: number
+  /** 敌人生成序号：跨波次唯一，避免特效按 id 记录时串台 */
+  nextId: number
 }
 
 export const TOWER_KINDS = {
@@ -298,6 +301,7 @@ export function createTd(map: TdMap = MAPS[0]): TdState {
     shopBought: {},
     pending: null,
     powerMul: 1,
+    nextId: 0,
   }
 }
 
@@ -308,6 +312,7 @@ export function buildTower(s: TdState, slot: number, kind: TowerKind, cost: numb
   s.gold -= cost
   s.towers.push({
     slot,
+    kind,
     name: k.name,
     art: k.art,
     level: 1,
@@ -339,6 +344,12 @@ function advance(e: TdEnemy, dist: number, path: Pt[]): boolean {
     const a = path[e.seg]
     const b = path[e.seg + 1]
     const len = Math.hypot(b.x - a.x, b.y - a.y)
+    // 重复路径点会让 len 为 0：不跳过就会死循环
+    if (!(len > 0)) {
+      e.seg++
+      e.t = 0
+      continue
+    }
     const cur = e.t * len
     const step = Math.min(remain, len - cur)
     const nt = (cur + step) / len
@@ -354,11 +365,11 @@ function advance(e: TdEnemy, dist: number, path: Pt[]): boolean {
   return e.seg >= path.length - 1
 }
 
-function spawn(s: TdState, item: TdWaveItem, seq: number) {
+function spawn(s: TdState, item: TdWaveItem) {
   const path = s.map.path
   const hpScale = item.boss ? 1 : 1
   s.enemies.push({
-    id: `e${seq}`,
+    id: `e${s.nextId++}`,
     name: item.name,
     hp: Math.round(item.hp * hpScale),
     maxHp: Math.round(item.hp * hpScale),
@@ -375,7 +386,17 @@ function spawn(s: TdState, item: TdWaveItem, seq: number) {
 
 export interface TdTickResult {
   /** 本帧产生的伤害飘字，供渲染使用 */
-  hits: { x: number; y: number; dmg: number; splash: boolean; from?: Pt; support?: boolean; id?: string }[]
+  hits: {
+    x: number
+    y: number
+    dmg: number
+    splash: boolean
+    /** 开火塔位：渲染层据此画弹道 */
+    from: Pt
+    kind: TowerKind
+    support: boolean
+    id?: string
+  }[]
   /** 本帧击杀位置，渲染层用来做爆散特效 */
   deaths: { x: number; y: number; boss: boolean }[]
   leaked: number
@@ -393,7 +414,7 @@ export function tickTd(s: TdState, dt: number, waves: TdWaveItem[]): TdTickResul
     if (s.spawned < wave.count) {
       s.spawnTimer -= dt
       if (s.spawnTimer <= 0) {
-        spawn(s, wave, s.spawned)
+        spawn(s, wave)
         s.spawned++
         s.spawnTimer = wave.gap
       }
@@ -489,7 +510,8 @@ export function tickTd(s: TdState, dt: number, waves: TdWaveItem[]): TdTickResul
       y: best.y,
       dmg: dmgSum,
       splash: targets.length > 1,
-      from: support ? { x: slot.x, y: slot.y } : undefined,
+      from: { x: slot.x, y: slot.y },
+      kind: t.kind,
       support,
       id: best.id,
     })

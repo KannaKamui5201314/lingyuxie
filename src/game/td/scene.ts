@@ -25,6 +25,14 @@ import {
 const TOWER_COST: Record<TowerKind, number> = { shen: 80, aruo: 70, tietou: 60 }
 const KIND_TONE: Record<TowerKind, Tone> = { shen: 'ling', aruo: 'xie', tietou: 'gold' }
 const KIND_ORDER: TowerKind[] = ['shen', 'aruo', 'tietou']
+/** 弹道颜色跟塔的定位走：灵修青碧、械修钢蓝、铁头金 */
+const KIND_BEAM: Record<TowerKind, string> = {
+  shen: 'rgba(123,240,208,0.85)',
+  aruo: 'rgba(124,196,255,0.8)',
+  tietou: 'rgba(232,193,112,0.8)',
+}
+/** 建塔预览用的参考射程（地图单位） */
+const PREVIEW_RANGE = 92
 
 function hit(n: { x: number; y: number; w: number; h: number }, x: number, y: number) {
   return x >= n.x && x <= n.x + n.w && y >= n.y && y <= n.y + n.h
@@ -46,6 +54,8 @@ export function createTdScene(
 
   let phase: 'place' | 'run' | 'over' = 'place'
   let pickedSlot = -1
+  /** 已选中的塔位：先看射程与升级价，点升级按钮才花灵石 */
+  let selectedSlot = -1
   let shopOpen = false
   let toastText = ''
   let toastLife = 0
@@ -54,7 +64,16 @@ export function createTdScene(
 
   const floats: { x: number; y: number; t: number; max: number; text: string; color: string }[] = []
   /** 支援射线，短暂显示以表达“远处呼应” */
-  const beams: { x1: number; y1: number; x2: number; y2: number; t: number }[] = []
+  const beams: {
+    x1: number
+    y1: number
+    x2: number
+    y2: number
+    t: number
+    max: number
+    color: string
+    dash: boolean
+  }[] = []
   /** 敌人出生时间与受击闪白，按 id 记录 */
   const seen = new Map<string, number>()
   const flash = new Map<string, number>()
@@ -68,6 +87,18 @@ export function createTdScene(
   let overAt = 0
   let choiceAt = 0
   let hadPending = false
+  /** 连斩：短时间内的连续击杀，给额外灵石，鼓励把塔摆成一条链 */
+  let combo = 0
+  let comboT = 0
+
+  /** 场地里的浮尘：让静态背景有空气感 */
+  const motes = Array.from({ length: 28 }, (_, i) => ({
+    x: Renderer.rand(i * 5.31),
+    y: Renderer.rand(i * 9.17),
+    r: 0.6 + Renderer.rand(i * 3.71) * 1.2,
+    ph: Renderer.rand(i * 7.13) * Math.PI * 2,
+    speed: 0.25 + Renderer.rand(i * 11.9) * 0.5,
+  }))
 
   let onExit: ((win: boolean) => void) | null = null
 
@@ -87,7 +118,10 @@ export function createTdScene(
     bottom.children = [...(bottom.children ?? []), c]
   }
   root.children = [topBar, field, bottom]
-  layout(root, 0, 0, W, H)
+  // 刘海屏：顶栏和底栏都要让出安全区，否则山门血量会被状态栏挡住
+  const insTop = p.safeTop || 0
+  const insBottom = p.safeBottom || 0
+  layout(root, 0, insTop, W, H - insTop - insBottom)
 
   /**
    * 地图路径与塔位按整屏高度设计，实际场地要扣掉顶栏和塔选择栏，
@@ -164,6 +198,9 @@ export function createTdScene(
     state.powerMul = keepPower
     phase = 'place'
     pickedSlot = -1
+    selectedSlot = -1
+    combo = 0
+    comboT = 0
     shopOpen = false
     toastText = ''
     toastLife = 0
@@ -247,6 +284,7 @@ export function createTdScene(
         if (buildTower(state, pickedSlot, kind, TOWER_COST[kind])) {
           audio.play('shield', 0.7)
           p.vibrate(12)
+          selectedSlot = pickedSlot
           const sl = state.map.slots[pickedSlot]
           floats.push({
             x: sl.x * s,
@@ -263,16 +301,20 @@ export function createTdScene(
         return
       }
     }
-    // 场地上：点塔位
-    for (let i = 0; i < state.map.slots.length; i++) {
-      const sl = state.map.slots[i]
-      if (Math.hypot(sl.x * s - x, mapY(sl.y) - y) > 26 * s) continue
-      const tower = state.towers.find((t) => t.slot === i)
-      if (tower) {
+    // 已选中的塔：升级按钮优先，避免误触直接花掉灵石
+    if (selectedSlot >= 0) {
+      const rc = upgradeRect(selectedSlot)
+      if (hit(rc, x, y)) {
+        const tower = state.towers.find((t) => t.slot === selectedSlot)
+        if (!tower) {
+          selectedSlot = -1
+          return
+        }
         const cost = 50 * tower.level
-        if (upgradeTower(state, i, cost)) {
+        if (upgradeTower(state, selectedSlot, cost)) {
           audio.play('win', 0.6)
           p.vibrate(10)
+          const sl = state.map.slots[selectedSlot]
           floats.push({
             x: sl.x * s,
             y: mapY(sl.y) - 20 * s,
@@ -284,13 +326,27 @@ export function createTdScene(
         } else {
           toast(tower.level >= 5 ? '已至极致' : '灵石不够')
         }
-      } else {
-        pickedSlot = i
-        audio.play('tap', 0.5)
+        return
       }
+    }
+
+    // 场地上：点塔位。空位进入建造选择，已有塔先选中看射程
+    for (let i = 0; i < state.map.slots.length; i++) {
+      const sl = state.map.slots[i]
+      if (Math.hypot(sl.x * s - x, mapY(sl.y) - y) > 26 * s) continue
+      const tower = state.towers.find((t) => t.slot === i)
+      if (tower) {
+        selectedSlot = selectedSlot === i ? -1 : i
+        pickedSlot = -1
+      } else {
+        pickedSlot = pickedSlot === i ? -1 : i
+        selectedSlot = -1
+      }
+      audio.play('tap', 0.45)
       return
     }
     pickedSlot = -1
+    selectedSlot = -1
   }
 
   function tick(dt: number) {
@@ -333,23 +389,64 @@ export function createTdScene(
     if (state.enemies.length === 0) seen.clear()
     for (const h of res.hits) {
       flash.set(h.id ?? '', 0.16)
-      floats.push({
-        x: h.x * s,
-        y: mapY(h.y) - 14 * s,
-        t: 0.72,
-        max: 0.72,
-        text: `-${h.dmg}`,
-        color: h.splash ? THEME.xie.bright : THEME.state.hp,
-      })
-      if (h.support && h.from) {
-        beams.push({ x1: h.from.x * s, y1: mapY(h.from.y), x2: h.x * s, y2: mapY(h.y), t: 0.22 })
+      if (floats.length < 70) {
+        floats.push({
+          x: h.x * s,
+          y: mapY(h.y) - 14 * s,
+          t: 0.72,
+          max: 0.72,
+          text: `-${h.dmg}`,
+          color: h.splash ? THEME.xie.bright : THEME.state.hp,
+        })
+      }
+      // 每发都画一条弹道：玩家能看懂是哪个塔在打谁
+      if (beams.length < 48) {
+        const life = h.support ? 0.22 : 0.14
+        beams.push({
+          x1: h.from.x * s,
+          y1: mapY(h.from.y),
+          x2: h.x * s,
+          y2: mapY(h.y),
+          t: life,
+          max: life,
+          color: h.support ? 'rgba(123,240,208,0.7)' : KIND_BEAM[h.kind],
+          dash: h.support,
+        })
       }
     }
     for (const d of res.deaths) {
       deaths.push({ x: d.x * s, y: mapY(d.y), t: 0.45, boss: d.boss })
       if (d.boss) shake.kick(5 * s, 0.32)
     }
+    if (deaths.length > 24) deaths.splice(0, deaths.length - 24)
+
+    // 连斩：2.2 秒内继续击杀就算一串，串越长灵石越多
+    if (res.killed > 0) {
+      combo += res.killed
+      comboT = 2.2
+      if (combo >= 3) {
+        const bonus = Math.min(30, Math.round(combo * 1.1))
+        state.gold += bonus
+        const last = res.deaths[res.deaths.length - 1]
+        if (last && floats.length < 76) {
+          floats.push({
+            x: last.x * s,
+            y: mapY(last.y) - 30 * s,
+            t: 0.95,
+            max: 0.95,
+            text: `连斩 ×${combo}  +${bonus}`,
+            color: THEME.text.gold,
+          })
+        }
+      }
+    }
+    if (comboT > 0) {
+      comboT -= dtSec
+      if (comboT <= 0) combo = 0
+    }
     if (res.leaked > 0) {
+      combo = 0
+      comboT = 0
       audio.play('hit', 0.7)
       p.vibrate(16)
       shake.kick(4 * s, 0.24)
@@ -362,6 +459,30 @@ export function createTdScene(
       overAt = clock
       audio.play(state.win ? 'win' : 'lose', 0.85)
     }
+  }
+
+  /** 选中塔上方的升级按钮 */
+  function upgradeRect(slot: number) {
+    const sl = state.map.slots[slot]
+    const w = 84 * s
+    const h = 24 * s
+    return { x: sl.x * s - w / 2, y: mapY(sl.y) - 44 * s, w, h }
+  }
+
+  /** 射程圈：地图纵向被压扁，所以画成离心率匹配的椭圆 */
+  function drawRangeRing(cx: number, cy: number, rangeMap: number, color: string) {
+    const ctx = r.ctx
+    const ky = mapKy / Math.max(0.001, s)
+    ctx.save()
+    ctx.translate(cx, cy)
+    ctx.scale(1, ky)
+    ctx.beginPath()
+    ctx.arc(0, 0, Math.max(2, rangeMap * s), 0, Math.PI * 2)
+    ctx.strokeStyle = color
+    ctx.lineWidth = 1.2 * s
+    ctx.setLineDash([4 * s, 6 * s])
+    ctx.stroke()
+    ctx.restore()
   }
 
   function choiceRects() {
@@ -514,6 +635,21 @@ export function createTdScene(
       ctx.fillRect(f.x, f.y, f.w, f.h)
     }
 
+    // 暗角：把视线收到屏幕中央的战场
+    const vg = ctx.createRadialGradient(f.x + f.w / 2, f.y + f.h * 0.45, Math.min(f.w, f.h) * 0.12, f.x + f.w / 2, f.y + f.h * 0.45, Math.max(f.w, f.h) * 0.78)
+    vg.addColorStop(0, 'rgba(11,14,19,0)')
+    vg.addColorStop(1, 'rgba(11,14,19,0.72)')
+    ctx.fillStyle = vg
+    ctx.fillRect(f.x, f.y, f.w, f.h)
+
+    // 浮尘：一层几乎看不清的微粒，让背景不“死”
+    for (const m of motes) {
+      const mx = f.x + m.x * f.w + Math.cos(clock * m.speed * 0.7 + m.ph) * 5 * s
+      const my = f.y + m.y * f.h + Math.sin(clock * m.speed + m.ph) * 7 * s
+      const a = 0.05 + 0.07 * (0.5 + 0.5 * Math.sin(clock * 1.6 + m.ph))
+      r.circle(mx, my, m.r * s, `rgba(190,220,235,${a.toFixed(3)})`)
+    }
+
     // 路径：外发光 + 内芯，再叠一层沿路径流动的光点
     ctx.save()
     ctx.lineCap = 'round'
@@ -563,6 +699,8 @@ export function createTdScene(
       const tower = state.towers.find((t) => t.slot === i)
       const cx = sl.x * s
       const cy = mapY(sl.y)
+      // 选中空位时先看一圈参考射程，再决定摆谁
+      if (!tower && pickedSlot === i) drawRangeRing(cx, cy, PREVIEW_RANGE, 'rgba(232,193,112,0.26)')
       if (tower) {
         const lvl = tower.level
         r.circle(cx, cy, 17 * s, 'rgba(79,209,176,0.14)')
@@ -596,6 +734,32 @@ export function createTdScene(
           ring(r, cx, cy, 13 * s, 'rgba(255,255,255,0.14)', 1 * s, [3 * s, 4 * s])
         }
         icon(r, 'spark', cx, cy, 9 * s, active ? THEME.text.gold : 'rgba(255,255,255,0.28)', 1.2)
+      }
+    }
+
+    // 选中已有塔：画射程圈和升级按钮
+    if (selectedSlot >= 0) {
+      const tower = state.towers.find((t) => t.slot === selectedSlot)
+      if (tower) {
+        const sl = state.map.slots[selectedSlot]
+        drawRangeRing(sl.x * s, mapY(sl.y), tower.range * state.rangeMul, 'rgba(123,240,208,0.34)')
+        const rc = upgradeRect(selectedSlot)
+        const maxed = tower.level >= 5
+        const cost = 50 * tower.level
+        const afford = !maxed && state.gold >= cost
+        const held = press.holding(rc)
+        panel(r, rc.x, rc.y, rc.w, rc.h, rc.h / 2, {
+          fill: maxed ? 'rgba(255,255,255,0.05)' : held && afford ? 'rgba(79,209,176,0.28)' : 'rgba(24,34,38,0.94)',
+          stroke: maxed ? 'rgba(255,255,255,0.1)' : rgba(THEME.ling.base, afford ? 0.5 : 0.22),
+          shadow: false,
+          highlight: false,
+        })
+        r.text(maxed ? 'Lv5 · 极致' : `升级 ${cost}`, rc.x + rc.w / 2, rc.y + rc.h / 2, {
+          size: 10.5 * s,
+          color: maxed ? THEME.text.muted : afford ? THEME.ling.bright : THEME.text.secondary,
+          align: 'center',
+          baseline: 'middle',
+        })
       }
     }
 
@@ -648,20 +812,23 @@ export function createTdScene(
       }
     }
 
-    // 支援射线：虚线流动
+    // 弹道：支援是虚线，自家攻击是实线，并在炮口留一点火星
     for (const b of beams) {
-      const a = Math.max(0, b.t / 0.22)
+      const a = Math.max(0, b.t / b.max)
       ctx.save()
-      ctx.globalAlpha = a * 0.8
-      ctx.strokeStyle = 'rgba(123,240,208,0.9)'
-      ctx.lineWidth = 1.4 * s
-      ctx.setLineDash([5 * s, 4 * s])
-      ctx.lineDashOffset = -clock * 40
+      ctx.globalAlpha = a * 0.85
+      ctx.strokeStyle = b.color
+      ctx.lineWidth = (b.dash ? 1.4 : 1.8) * s
+      if (b.dash) {
+        ctx.setLineDash([5 * s, 4 * s])
+        ctx.lineDashOffset = -clock * 40
+      }
       ctx.beginPath()
       ctx.moveTo(b.x1, b.y1)
       ctx.lineTo(b.x2, b.y2)
       ctx.stroke()
       ctx.restore()
+      if (!b.dash) r.circle(b.x1, b.y1, 2.2 * s * a, b.color)
     }
 
     // 飘字：先弹一下再上浮淡出
@@ -721,6 +888,71 @@ export function createTdScene(
       })
       ctx.restore()
     }
+
+    // 连斩提示：左下角，不挡中间的波次横幅
+    if (phase === 'run' && combo >= 3) {
+      const a = clamp01(comboT / 0.7)
+      const label = `连斩 ×${combo}`
+      const tw = r.measure(label, 12 * s, 500) + 30 * s
+      const bx = 14 * s
+      const byy = f.y + 12 * s
+      ctx.save()
+      ctx.globalAlpha = a
+      panel(r, bx, byy, tw, 26 * s, 13 * s, {
+        fill: 'rgba(30,24,15,0.92)',
+        stroke: 'rgba(232,193,112,0.42)',
+        shadow: false,
+        highlight: false,
+      })
+      icon(r, 'spark', bx + 14 * s, byy + 13 * s, 9 * s, THEME.text.gold, 1.4)
+      r.text(label, bx + 26 * s, byy + 13 * s, {
+        size: 12 * s,
+        color: THEME.text.gold,
+        weight: 500,
+        baseline: 'middle',
+      })
+      fillRR(ctx, bx + 12 * s, byy + 21 * s, (tw - 24 * s) * clamp01(comboT / 2.2), 1.5 * s, 0.75, 'rgba(232,193,112,0.55)')
+      ctx.restore()
+    }
+
+    // 布阵阶段先告诉玩家这一关有多少波、首波是什么
+    if (phase === 'place' && waveList.length > 0) {
+      const w0 = waveList[0]
+      const hasBoss = waveList.some((w) => w.boss)
+      const label = `共 ${waveList.length} 波${hasBoss ? ' · 末位首领' : ''}`
+      const sub = `首波 ${w0.name} ×${w0.count}`
+      const cw = 200 * s
+      const cyy = f.y + 14 * s
+      panel(r, W / 2 - cw / 2, cyy, cw, 44 * s, 12 * s, {
+        fill: 'rgba(18,24,32,0.9)',
+        stroke: 'rgba(232,193,112,0.26)',
+        shadow: false,
+      })
+      r.text(label, W / 2, cyy + 16 * s, {
+        size: 12 * s,
+        color: THEME.text.gold,
+        weight: 500,
+        align: 'center',
+        baseline: 'middle',
+      })
+      r.text(sub, W / 2, cyy + 31 * s, {
+        size: 9.5 * s,
+        color: THEME.text.secondary,
+        align: 'center',
+        baseline: 'middle',
+      })
+    }
+  }
+
+  /** 底栏底色：让塔卡片落在一块实体上，而不是浮在黑底上 */
+  function drawBottomBar() {
+    const ctx = r.ctx
+    const g = ctx.createLinearGradient(0, bottom.y, 0, H)
+    g.addColorStop(0, '#121820')
+    g.addColorStop(1, THEME.bg.deep)
+    ctx.fillStyle = g
+    ctx.fillRect(0, bottom.y, W, H - bottom.y)
+    r.rect(0, bottom.y, W, 1, 'rgba(255,255,255,0.05)')
   }
 
   function drawTopBar() {
@@ -896,6 +1128,7 @@ export function createTdScene(
     ctx.translate(shake.x, shake.y)
     drawTopBar()
     drawField()
+    drawBottomBar()
     drawPicker()
 
     if (toastLife > 0) {

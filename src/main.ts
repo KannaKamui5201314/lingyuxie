@@ -109,6 +109,9 @@ const tdScenes = [0, 1, 2].map((i) => createTdScene(p, r, s, audio, assets, buil
 const MAP_BY_STAGE = [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2]
 let td = tdScenes[0]
 ;(globalThis as any).__TD = td
+if (!p.isWechat) {
+  ;(globalThis as any).__PHASE = () => phase
+}
 
 function buildWaves(mul = 1) {
   const m = (v: number) => Math.round(v * mul)
@@ -262,12 +265,16 @@ input.onTap((e) => {
   }
 })
 
-let lastFrame = 0
-function update(_dt: number, now: number) {
-  const dt = Math.min(60, now - lastFrame || 16)
-  lastFrame = now
+let lastSaveAt = 0
+function update(dt: number, now: number) {
   elapsed = now
-  if (phase === 'td') td.tick(dt)
+  // 用主循环的固定步长，不再按墙钟算：切回前台不会一下子跳很多秒
+  if (phase === 'td') td.tick(Math.min(50, dt))
+  // 每 20 秒自动落盘，意外退出最多丢一小段进度
+  if (now - lastSaveAt > 20000) {
+    lastSaveAt = now
+    saveSect(p, sect)
+  }
 }
 
 function drawPhase(time: number) {

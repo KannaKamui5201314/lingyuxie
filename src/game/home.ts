@@ -39,6 +39,7 @@ import {
 } from './sect'
 
 const TABS = ['山门', '弟子', '功法', '械库']
+const ACT_NAMES = ['灵潮将至', '矿脉回响', '虚空之上']
 
 function hit(n: LayoutNode, x: number, y: number): boolean {
   return x >= n.x && x <= n.x + n.w && y >= n.y && y <= n.y + n.h
@@ -120,7 +121,7 @@ export function createHomeScene(
     const cur = sect.stages.findIndex((st) => !st.cleared)
     const idx = cur < 0 ? sect.stages.length - 1 : cur
     const act = Math.max(1, Math.min(3, Math.floor(idx / 6) + 1))
-    return { act, name: ['灵潮将至', '矿脉回响', '虚空之上'][act - 1] }
+    return { act, name: ACT_NAMES[act - 1] }
   }
 
   function showOffline(g: OfflineGain) {
@@ -320,6 +321,10 @@ export function createHomeScene(
           toast(`第 ${res.day} 天 · 修为 +${res.reward.insight} 灵石 +${res.reward.stones}${res.reward.cores ? ' 机关核 +' + res.reward.cores : ''}`)
         }
       }
+      // 点空白处也能关，不把人困在弹窗里
+      checkinOpen = false
+      checkinBtn = null
+      checkinDouble = null
       return
     }
 
@@ -649,7 +654,19 @@ export function createHomeScene(
       color: THEME.text.muted,
       baseline: 'middle',
     })
-    const recents = ['后山灵脉三日前出现异响', '铁头自矿脉深处带回一枚齿轮', '无名梦见会呼吸的机关']
+    // 山门近况改成真实状态，而不是三句永远不变的闲话
+    const topDisciple = sect.disciples.reduce((a, b) => (b.realmIndex > a.realmIndex ? b : a), sect.disciples[0])
+    const readyOne = sect.disciples.find((d) => canBreakthrough(d))
+    const nextStage = sect.stages.find((st) => !st.cleared)
+    const recents = [
+      clearedCount === 0
+        ? '试剑石前尚无战绩，今日便可推演第一相'
+        : nextStage
+          ? `已破 ${clearedCount} 相 · 下一相「${nextStage.name}」`
+          : `已破 ${clearedCount} 相 · 三幕已尽，可重演旧相`,
+      topDisciple ? `${sect.disciples.length} 名弟子在册 · ${topDisciple.name} 已至${realmName(topDisciple)}` : '门下暂无人手',
+      readyOne ? `${readyOne.name} 修为已满，可去「弟子」突破` : canCheckin(sect) ? '今日尚未签到，可在下方领取' : '灵脉平稳，修为与灵石都在增长',
+    ]
     recentCellNodes.forEach((c, i) => {
       if (!recents[i]) return
       r.circle(c.x + 3 * s, c.y + c.h / 2, 2 * s, 'rgba(232,193,112,0.55)')
@@ -716,10 +733,11 @@ export function createHomeScene(
 
     // 主按钮：渐变实体键 + 缓慢扫光
     const needGuide = sect.stages[0] && !sect.stages[0].cleared
+    const allCleared = clearedCount >= sect.stages.length
     const held = press.holding(btn) || press.flash(btn)
     button(r, btn.x, btn.y, btn.w, btn.h, '推演因果', {
       pressed: held,
-      sub: needGuide ? '从这里开始' : `第 ${clearedCount + 1} 关待推演`,
+      sub: needGuide ? '从这里开始' : allCleared ? '三幕已尽 · 可重演旧相' : `第 ${clearedCount + 1} 关待推演`,
       subColor: needGuide ? `rgba(255,255,255,${(0.45 + 0.35 * ease.breathe(time * 0.0026)).toFixed(2)})` : undefined,
       size: 16 * s,
     })
@@ -1038,8 +1056,9 @@ export function createHomeScene(
     })
 
     const pages = stagePages()
-    const act = actInfo()
-    r.text(`第${['一', '二', '三'][act.act - 1]}幕 · ${act.name}`, title.x + 88 * s, title.y + title.h / 2 + 1 * s, {
+    // 标签要跟着当前翻到的那一页走，而不是跟着最新进度
+    const pageAct = Math.max(1, Math.min(3, stagePage + 1))
+    r.text(`第${['一', '二', '三'][pageAct - 1]}幕 · ${ACT_NAMES[pageAct - 1]}`, title.x + 88 * s, title.y + title.h / 2 + 1 * s, {
       size: 9.5 * s,
       color: THEME.text.muted,
       baseline: 'middle',
@@ -1117,6 +1136,14 @@ export function createHomeScene(
         color: THEME.text.muted,
         baseline: 'middle',
         maxWidth: c.w - 132 * s,
+      })
+
+      // 奖励写在关卡右侧：让玩家知道为什么要推这一相
+      r.text(`修为 +${st.insight} · 灵石 +${st.stones}`, c.x + c.w - 14 * s, cy + 24 * s, {
+        size: 9 * s,
+        color: unlocked ? THEME.text.gold : THEME.text.muted,
+        align: 'right',
+        baseline: 'middle',
       })
 
       if (current) {
