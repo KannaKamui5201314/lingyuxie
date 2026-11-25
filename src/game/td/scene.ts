@@ -13,12 +13,17 @@ import {
   TdState,
   TdWaveItem,
   TowerKind,
+  RESONANCE_RANGE,
+  ULT_COST,
   applyRelic,
   buildTower,
   buyShop,
+  castUltimate,
   createTd,
+  resonancePairs,
   shopCost,
   tickTd,
+  ultimateReady,
   upgradeTower,
 } from './core'
 
@@ -90,6 +95,14 @@ export function createTdScene(
   /** 连斩：短时间内的连续击杀，给额外灵石，鼓励把塔摆成一条链 */
   let combo = 0
   let comboT = 0
+  /** 神通爆发的表现计时与命中点快照 */
+  let ultFx = 0
+  let ultCenters: { x: number; y: number }[] = []
+  /** 撤退确认：避免误触把一局直接丢掉 */
+  let confirmExit = false
+  let confirmAt = 0
+  /** 共鸣教学只提示一次 */
+  let hintShown = false
 
   /** 场地里的浮尘：让静态背景有空气感 */
   const motes = Array.from({ length: 28 }, (_, i) => ({
@@ -101,6 +114,7 @@ export function createTdScene(
   }))
 
   let onExit: ((win: boolean) => void) | null = null
+  let onAbort: (() => void) | null = null
 
   const root = node({ dir: 'column' })
   const topBar = node({ dir: 'row', h: 48 * s, pad: [0, 16 * s], align: 'center', gap: 10 * s })
@@ -215,15 +229,33 @@ export function createTdScene(
     gateFlash = 0
     clock = 0
     hadPending = false
+    ultFx = 0
+    ultCenters = []
+    confirmExit = false
+    hintShown = false
     fitMap()
   }
 
-  function setup(cb: (win: boolean) => void) {
+  function setup(cb: (win: boolean) => void, abort?: () => void) {
     reset()
     onExit = cb
+    onAbort = abort ?? null
   }
 
   function tapped(x: number, y: number) {
+    // 撤退确认优先：两个按钮，点空白视为取消
+    if (confirmExit) {
+      const rc = confirmRects()
+      if (hit(rc.yes, x, y)) {
+        confirmExit = false
+        onAbort?.()
+      } else {
+        if (hit(rc.no, x, y)) audio.play('tap', 0.5)
+        confirmExit = false
+      }
+      return
+    }
+
     // 三选一优先拦截
     if (state.pending) {
       const rects = choiceRects()
@@ -263,17 +295,58 @@ export function createTdScene(
       onExit?.(state.win)
       return
     }
+    // 神通按钮：能量满了才放得出去，没满给出剩余百分比
+    if (phase === 'run' && hit(ultRect(), x, y)) {
+      const out = castUltimate(state)
+      if (!out) {
+        toast(`神通未满 ${Math.floor(state.energy)}%`)
+        return
+      }
+      ultFx = 0.6
+      ultCenters = out.hits.map((h) => ({ x: h.x * s, y: mapY(h.y) }))
+      for (const h of out.hits) {
+        if (floats.length >= 80) break
+        floats.push({
+          x: h.x * s,
+          y: mapY(h.y) - 16 * s,
+          t: 0.8,
+          max: 0.8,
+          text: `-${h.dmg}`,
+          color: THEME.ling.bright,
+        })
+      }
+      for (const d of out.deaths) deaths.push({ x: d.x * s, y: mapY(d.y), t: 0.5, boss: d.boss })
+      shake.kick(6 * s, 0.36)
+      audio.play('win', 0.9)
+      p.vibrate(24)
+      return
+    }
     if (hit(goldCell, x, y) && phase === 'run') {
       shopOpen = true
       audio.play('tap', 0.5)
       return
     }
-    // 开始按钮
+    // 开始按钮：至少一位弟子守阵才开战，否则进去也是白送
     if (phase === 'place' && hit(startBtn, x, y)) {
+      if (state.towers.length === 0) {
+        toast('先点塔位布下一位弟子，再开战')
+        audio.play('hit', 0.5)
+        return
+      }
       phase = 'run'
       lastWave = -1
+      // 开战后清掉布阵选择，否则"选一位弟子驻守"的提示会一直挂在战场上
+      pickedSlot = -1
+      selectedSlot = -1
       audio.play('tap', 0.6)
       p.vibrate(10)
+      return
+    }
+    // 开战后同一位置变成撤退（二次确认，不直接结算）
+    if (phase === 'run' && hit(startBtn, x, y)) {
+      confirmExit = true
+      confirmAt = clock
+      audio.play('tap', 0.5)
       return
     }
     // 底部塔选择
@@ -281,19 +354,29 @@ export function createTdScene(
       for (let i = 0; i < pickCells.length; i++) {
         if (!hit(pickCells[i], x, y)) continue
         const kind = KIND_ORDER[i]
+        const beforeLinks = resonancePairs(state).length
         if (buildTower(state, pickedSlot, kind, TOWER_COST[kind])) {
           audio.play('shield', 0.7)
           p.vibrate(12)
           selectedSlot = pickedSlot
           const sl = state.map.slots[pickedSlot]
+          const gained = resonancePairs(state).length - beforeLinks
           floats.push({
             x: sl.x * s,
             y: mapY(sl.y) - 26 * s,
             t: 0.9,
             max: 0.9,
-            text: '布阵',
-            color: THEME.ling.bright,
+            text: gained > 0 ? `共鸣 +${gained}` : '布阵',
+            color: gained > 0 ? THEME.text.gold : THEME.ling.bright,
           })
+          if (gained > 0) {
+            audio.play('win', 0.55)
+            p.vibrate(14)
+          } else if (!hintShown && state.towers.length >= 2) {
+            // 只教一次：新玩家很容易全堆同一种塔，共鸣机制就完全感受不到
+            hintShown = true
+            toast('灵与械相邻布阵可共鸣增伤，别只堆同一种弟子')
+          }
           pickedSlot = -1
         } else {
           toast(state.gold < TOWER_COST[kind] ? '灵石不够' : '这里已经有阵了')
@@ -355,6 +438,7 @@ export function createTdScene(
     shake.tick(dtSec)
     if (toastLife > 0) toastLife -= dtSec
     if (bannerLife > 0) bannerLife -= dtSec
+    if (ultFx > 0) ultFx = Math.max(0, ultFx - dtSec)
     if (gateFlash > 0) gateFlash = Math.max(0, gateFlash - dtSec)
     for (let i = floats.length - 1; i >= 0; i--) {
       floats[i].t -= dtSec
@@ -458,6 +542,22 @@ export function createTdScene(
       phase = 'over'
       overAt = clock
       audio.play(state.win ? 'win' : 'lose', 0.85)
+    }
+  }
+
+  /** 神通按钮：压在战场左下角——右侧塔位密集，放左边不会挡住塔位点击 */
+  function ultRect() {
+    const size = 56 * s
+    return { x: 14 * s, y: field.y + field.h - size - 12 * s, w: size, h: size }
+  }
+
+  function confirmRects() {
+    const w = 118 * s
+    const h = 40 * s
+    const cy = H / 2 + 42 * s
+    return {
+      no: { x: W / 2 - w - 6 * s, y: cy, w, h },
+      yes: { x: W / 2 + 6 * s, y: cy, w, h },
     }
   }
 
@@ -619,6 +719,140 @@ export function createTdScene(
     })
   }
 
+  /** 灵械共鸣：异派塔之间拉出一条牵引光弧，中间有灵光往来 */
+  function drawResonance() {
+    const pairs = resonancePairs(state)
+    const ctx = r.ctx
+    for (const pr of pairs) {
+      const a = state.map.slots[pr.a]
+      const b = state.map.slots[pr.b]
+      if (!a || !b) continue
+      const ax = a.x * s
+      const ay = mapY(a.y)
+      const bx = b.x * s
+      const by = mapY(b.y)
+      const mx = (ax + bx) / 2
+      const my = (ay + by) / 2 - 20 * s
+      const pulse = 0.5 + 0.5 * Math.sin(clock * 3.1 + pr.a * 0.9)
+      ctx.save()
+      ctx.strokeStyle = `rgba(150,230,214,${(0.13 + pulse * 0.17).toFixed(3)})`
+      ctx.lineWidth = (0.9 + pulse * 0.9) * s
+      ctx.beginPath()
+      ctx.moveTo(ax, ay)
+      ctx.quadraticCurveTo(mx, my, bx, by)
+      ctx.stroke()
+      // 一颗灵光沿弧往来，表示两条气息在互相牵引
+      const t = (clock * 0.6 + pr.a * 0.23) % 1
+      const u = 1 - t
+      const qx = u * u * ax + 2 * u * t * mx + t * t * bx
+      const qy = u * u * ay + 2 * u * t * my + t * t * by
+      r.circle(qx, qy, (1.4 + pulse * 0.7) * s, 'rgba(226,255,248,0.8)')
+      ctx.restore()
+    }
+  }
+
+  function drawUltimateButton() {
+    const rc = ultRect()
+    const cx = rc.x + rc.w / 2
+    const cy = rc.y + rc.h / 2
+    const rad = rc.w / 2
+    const ratio = clamp01(state.energy / ULT_COST)
+    const ready = ultimateReady(state)
+    const pulse = 0.5 + 0.5 * Math.sin(clock * (ready ? 5.4 : 2.2))
+    const ctx = r.ctx
+
+    r.circle(cx, cy, rad, ready ? 'rgba(79,209,176,0.16)' : 'rgba(14,19,25,0.78)')
+    if (ready) r.circle(cx, cy, rad * (0.6 + pulse * 0.1), 'rgba(79,209,176,0.2)')
+    ctx.save()
+    ctx.lineCap = 'round'
+    ctx.strokeStyle = ready
+      ? `rgba(140,248,222,${(0.65 + pulse * 0.35).toFixed(3)})`
+      : 'rgba(123,240,208,0.55)'
+    ctx.lineWidth = 3 * s
+    ctx.beginPath()
+    ctx.arc(cx, cy, rad - 2.5 * s, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio)
+    ctx.stroke()
+    ctx.restore()
+    ring(r, cx, cy, rad, ready ? `rgba(123,240,208,${(0.35 + pulse * 0.45).toFixed(3)})` : 'rgba(255,255,255,0.12)', 1 * s)
+    icon(r, 'spark', cx, cy - 6 * s, 15 * s, ready ? THEME.ling.bright : 'rgba(150,180,185,0.55)', 1.6)
+    r.text(ready ? '天倾' : `${Math.floor(state.energy)}%`, cx, cy + 14 * s, {
+      size: 9.5 * s,
+      color: ready ? THEME.text.gold : THEME.text.muted,
+      weight: 500,
+      align: 'center',
+      baseline: 'middle',
+    })
+  }
+
+  /** 天倾演出：全屏青光一拍，再在每个敌人处扩散冲击波 */
+  function drawUltFx() {
+    if (ultFx <= 0) return
+    const k = 1 - ultFx / 0.6
+    const a = (1 - k) * 0.75
+    const ctx = r.ctx
+    ctx.save()
+    ctx.globalAlpha = a * 0.55
+    const g = ctx.createLinearGradient(0, field.y, 0, field.y + field.h)
+    g.addColorStop(0, 'rgba(160,255,238,0.5)')
+    g.addColorStop(0.5, 'rgba(79,209,176,0.18)')
+    g.addColorStop(1, 'rgba(74,158,232,0.4)')
+    ctx.fillStyle = g
+    ctx.fillRect(0, field.y, W, field.h)
+    ctx.restore()
+    for (const c of ultCenters) {
+      ring(r, c.x, c.y, (8 + k * 46) * s, `rgba(210,255,246,${a.toFixed(3)})`, (2.4 - k * 1.6) * s)
+      ring(r, c.x, c.y, (4 + k * 26) * s, `rgba(123,240,208,${(a * 0.7).toFixed(3)})`, 1.4 * s)
+    }
+  }
+
+  function drawConfirm() {
+    if (!confirmExit) return
+    const ctx = r.ctx
+    const ea = clamp01((clock - confirmAt) / 0.18)
+    const k = 0.92 + 0.08 * ease.outBack(ea)
+    r.rect(0, 0, W, H, 'rgba(8,10,14,0.86)')
+    ctx.save()
+    ctx.translate(W / 2, H / 2)
+    ctx.scale(k, k)
+    ctx.translate(-W / 2, -H / 2)
+    const cardW = 280 * s
+    const cardH = 180 * s
+    const cx = W / 2 - cardW / 2
+    const cy = H / 2 - cardH / 2
+    panel(r, cx, cy, cardW, cardH, 16 * s, { stroke: 'rgba(232,193,112,0.28)' })
+    r.text('撤退回山门？', W / 2, cy + 40 * s, {
+      size: 17 * s,
+      color: THEME.text.primary,
+      weight: 500,
+      align: 'center',
+      baseline: 'middle',
+    })
+    r.text('本局进度不结算，也不发奖励', W / 2, cy + 66 * s, {
+      size: 11 * s,
+      color: THEME.text.muted,
+      align: 'center',
+      baseline: 'middle',
+    })
+    r.text(`已守 ${state.waveIndex + 1}/${waveList.length} 波 · 击杀 ${state.killed}`, W / 2, cy + 92 * s, {
+      size: 11 * s,
+      color: THEME.text.secondary,
+      align: 'center',
+      baseline: 'middle',
+    })
+    const rc = confirmRects()
+    button(r, rc.no.x, rc.no.y, rc.no.w, rc.no.h, '继续守', {
+      ghost: true,
+      size: 13 * s,
+      pressed: press.holding(rc.no),
+    })
+    button(r, rc.yes.x, rc.yes.y, rc.yes.w, rc.yes.h, '确认撤退', {
+      tone: 'danger',
+      size: 13 * s,
+      pressed: press.holding(rc.yes),
+    })
+    ctx.restore()
+  }
+
   function drawField() {
     const ctx = r.ctx
     const f = field
@@ -675,6 +909,9 @@ export function createTdScene(
       r.circle(pt.x, pt.y, 2.2 * s, `rgba(160,215,230,${a.toFixed(3)})`)
     }
 
+    // 共鸣光弧：画在路径之上、塔之下，视线不被挡
+    drawResonance()
+
     // 终点：山门。漏怪时闪红
     const end = state.map.path[state.map.path.length - 1]
     const ex = end.x * s
@@ -693,6 +930,15 @@ export function createTdScene(
       baseline: 'middle',
     })
 
+    // 出怪口：一道缓慢旋转的裂隙，告诉玩家敌人从哪进来
+    const sp0 = state.map.path[0]
+    const spx = sp0.x * s
+    const spy = mapY(sp0.y)
+    const spawnPulse = 0.5 + 0.5 * Math.sin(clock * 2.6)
+    r.circle(spx, spy, (16 + spawnPulse * 3) * s, 'rgba(122,92,232,0.12)')
+    ring(r, spx, spy, 13 * s, `rgba(160,130,255,${(0.3 + spawnPulse * 0.3).toFixed(3)})`, 1.4 * s, [3 * s, 4 * s])
+    r.circle(spx, spy, 3.5 * s, 'rgba(198,178,255,0.8)')
+
     // 塔位
     for (let i = 0; i < state.map.slots.length; i++) {
       const sl = state.map.slots[i]
@@ -703,23 +949,30 @@ export function createTdScene(
       if (!tower && pickedSlot === i) drawRangeRing(cx, cy, PREVIEW_RANGE, 'rgba(232,193,112,0.26)')
       if (tower) {
         const lvl = tower.level
-        r.circle(cx, cy, 17 * s, 'rgba(79,209,176,0.14)')
-        ring(r, cx, cy, 13 * s, 'rgba(123,240,208,0.5)', 1.2 * s)
-        r.circle(cx, cy, 9 * s, THEME.bg.surface)
-        // 旋转符文
+        const schoolCol = tower.school === 'ling' ? THEME.ling.bright : THEME.xie.bright
+        r.circle(cx, cy, 17 * s, rgba(schoolCol, 0.13))
+        ring(r, cx, cy, 13 * s, rgba(schoolCol, 0.5), 1.2 * s)
+        r.circle(cx, cy, 10 * s, THEME.bg.surface)
+        // 旋转符文环：不同流派不同颜色，一眼看出这条线上是灵还是械
         ctx.save()
         ctx.translate(cx, cy)
-        ctx.rotate(clock * 0.9)
-        ctx.strokeStyle = 'rgba(123,240,208,0.85)'
-        ctx.lineWidth = 1.3 * s
+        ctx.rotate(clock * (tower.school === 'ling' ? 0.9 : -0.9))
+        ctx.strokeStyle = rgba(schoolCol, 0.75)
+        ctx.lineWidth = 1.2 * s
         ctx.beginPath()
-        ctx.moveTo(0, -6.5 * s)
-        ctx.lineTo(6.5 * s, 0)
-        ctx.lineTo(0, 6.5 * s)
-        ctx.lineTo(-6.5 * s, 0)
-        ctx.closePath()
+        for (let q = 0; q < 4; q++) {
+          const aq = (q * Math.PI) / 2
+          ctx.moveTo(Math.cos(aq) * 7.5 * s, Math.sin(aq) * 7.5 * s)
+          ctx.lineTo(Math.cos(aq + 0.5) * 11 * s, Math.sin(aq + 0.5) * 11 * s)
+        }
         ctx.stroke()
         ctx.restore()
+        // 中心的兵种图标：沈砚剑、阿箬波、铁头齿轮
+        icon(r, tower.kind === 'shen' ? 'sword' : tower.kind === 'aruo' ? 'wave' : 'gear', cx, cy, 10 * s, schoolCol, 1.3)
+        // 共鸣塔加一圈金色细环，和普通塔区分开
+        if (tower.links.length > 0) {
+          ring(r, cx, cy, 16 * s, `rgba(232,193,112,${(0.25 + 0.18 * Math.sin(clock * 3)).toFixed(3)})`, 1 * s, [2.5 * s, 3.5 * s])
+        }
         for (let k = 0; k < lvl; k++) {
           r.circle(cx - 8 * s + k * 4 * s, cy + 15 * s, 1.4 * s, THEME.text.gold)
         }
@@ -774,6 +1027,19 @@ export function createTdScene(
       const rr = rad * (0.55 + 0.45 * grow)
       const body = e.boss ? '#9A6BE0' : e.slow > 0 ? '#5FB2D6' : THEME.xie.base
 
+      // 朝向尾迹：沿当前路段方向拖一串淡影，圆点也有“行军感”
+      const pa2 = state.map.path[Math.min(e.seg, state.map.path.length - 2)] ?? state.map.path[0]
+      const pb2 = state.map.path[Math.min(e.seg + 1, state.map.path.length - 1)] ?? pa2
+      const dl = Math.max(0.001, Math.hypot(pb2.x - pa2.x, pb2.y - pa2.y))
+      let ndx = (pb2.x - pa2.x) / dl
+      let ndy = ((pb2.y - pa2.y) / dl) * (mapKy / Math.max(0.001, s))
+      const nl = Math.max(0.001, Math.hypot(ndx, ndy))
+      ndx /= nl
+      ndy /= nl
+      for (let k2 = 3; k2 >= 1; k2--) {
+        r.circle(cx - ndx * rr * 1.5 * k2, cy - ndy * rr * 1.5 * k2, rr * (0.78 - k2 * 0.17), rgba(body, 0.07))
+      }
+
       r.circle(cx, cy, rr * 1.85, rgba(body, 0.09))
       ring(r, cx, cy, rr + 2.5 * s, rgba(body, 0.4), 1 * s)
       r.circle(cx, cy, rr, rgba(body, 0.85))
@@ -788,12 +1054,12 @@ export function createTdScene(
         r.circle(cx, cy, rr * 1.05, `rgba(255,255,255,${((fl / 0.16) * 0.5).toFixed(3)})`)
       }
 
-      // 血条：圆角，低血变暗
-      const bw = rad * 2.3
-      const hy = cy - rad - 8 * s
+      // 血条：满血小怪不画，画面更干净；首领始终显示
       const ratio = Math.max(0, Math.min(1, e.hp / e.maxHp))
-      fillRR(ctx, cx - bw / 2, hy, bw, 3.5 * s, 1.75 * s, 'rgba(0,0,0,0.55)')
-      if (ratio > 0) {
+      if (ratio < 0.999 || e.boss) {
+        const bw = rad * 2.3
+        const hy = cy - rad - 8 * s
+        fillRR(ctx, cx - bw / 2, hy, bw, 3.5 * s, 1.75 * s, 'rgba(0,0,0,0.55)')
         const hpColor = e.boss ? '#B27BFF' : ratio < 0.34 ? THEME.state.warning : THEME.state.hp
         fillRR(ctx, cx - bw / 2, hy, Math.max(1.5 * s, bw * ratio), 3.5 * s, 1.75 * s, hpColor)
       }
@@ -848,15 +1114,51 @@ export function createTdScene(
       ctx.restore()
     }
 
-    // 塔选择提示
+    // 塔选择提示 + 共鸣预演：告诉玩家"摆在这里会跟谁连上"
     if (pickedSlot >= 0) {
       const sl = state.map.slots[pickedSlot]
-      r.text('选一位弟子驻守', sl.x * s, mapY(sl.y) - 32 * s, {
+      const px = sl.x * s
+      const py = mapY(sl.y)
+      r.text('选一位弟子驻守', px, py - 40 * s, {
         size: 11 * s,
         color: THEME.text.gold,
         align: 'center',
         baseline: 'middle',
       })
+      r.text('异派相邻即共鸣', px, py - 27 * s, {
+        size: 8.5 * s,
+        color: THEME.text.muted,
+        align: 'center',
+        baseline: 'middle',
+      })
+      for (const t of state.towers) {
+        const os = state.map.slots[t.slot]
+        if (!os) continue
+        const dist = Math.hypot(os.x - sl.x, os.y - sl.y)
+        if (dist > RESONANCE_RANGE) continue
+        const ox = os.x * s
+        const oy = mapY(os.y)
+        const col = t.school === 'ling' ? THEME.ling.bright : THEME.xie.bright
+        ctx.save()
+        ctx.strokeStyle = rgba(col, 0.45)
+        ctx.lineWidth = 1.2 * s
+        ctx.setLineDash([4 * s, 5 * s])
+        ctx.lineDashOffset = -clock * 18
+        ctx.beginPath()
+        ctx.moveTo(px, py)
+        ctx.lineTo(ox, oy)
+        ctx.stroke()
+        ctx.restore()
+        ring(r, ox, oy, 19 * s, rgba(col, 0.55), 1.2 * s)
+      }
+    }
+
+    // 共鸣计数：让玩家一眼看到这套摆法连出了几条灵械回路
+    const linkCount = resonancePairs(state).length
+    if (linkCount > 0) {
+      const label = `共鸣 ×${linkCount}`
+      const cw2 = r.measure(label, 10 * s, 500) + 22 * s
+      chip(r, W - cw2 - 12 * s, f.y + 12 * s, cw2, 20 * s, label, THEME.ling.bright, 10 * s, 'rgba(79,209,176,0.12)')
     }
 
     // 波次横幅：从顶部滑入，1.7s 后淡出
@@ -921,23 +1223,30 @@ export function createTdScene(
       const hasBoss = waveList.some((w) => w.boss)
       const label = `共 ${waveList.length} 波${hasBoss ? ' · 末位首领' : ''}`
       const sub = `首波 ${w0.name} ×${w0.count}`
-      const cw = 200 * s
+      const cw = 216 * s
       const cyy = f.y + 14 * s
-      panel(r, W / 2 - cw / 2, cyy, cw, 44 * s, 12 * s, {
+      panel(r, W / 2 - cw / 2, cyy, cw, 58 * s, 12 * s, {
         fill: 'rgba(18,24,32,0.9)',
         stroke: 'rgba(232,193,112,0.26)',
         shadow: false,
       })
-      r.text(label, W / 2, cyy + 16 * s, {
+      r.text(label, W / 2, cyy + 15 * s, {
         size: 12 * s,
         color: THEME.text.gold,
         weight: 500,
         align: 'center',
         baseline: 'middle',
       })
-      r.text(sub, W / 2, cyy + 31 * s, {
+      r.text(sub, W / 2, cyy + 30 * s, {
         size: 9.5 * s,
         color: THEME.text.secondary,
+        align: 'center',
+        baseline: 'middle',
+      })
+      // 开局就把满星条件说清楚，否则结算给三星也没人知道是怎么来的
+      r.text('满星：山门无伤', W / 2, cyy + 44 * s, {
+        size: 9 * s,
+        color: THEME.text.muted,
         align: 'center',
         baseline: 'middle',
       })
@@ -1012,6 +1321,20 @@ export function createTdScene(
         size: 13 * s,
         pressed: press.holding(startBtn) || press.flash(startBtn),
       })
+    } else if (phase === 'run') {
+      const held = press.holding(startBtn) || press.flash(startBtn)
+      panel(r, startBtn.x, startBtn.y, startBtn.w, startBtn.h, startBtn.h / 2, {
+        fill: held ? 'rgba(255,255,255,0.1)' : 'rgba(255,255,255,0.04)',
+        stroke: 'rgba(255,255,255,0.1)',
+        shadow: false,
+        highlight: false,
+      })
+      r.text('撤退', startBtn.x + startBtn.w / 2, startBtn.y + startBtn.h / 2, {
+        size: 11.5 * s,
+        color: THEME.text.secondary,
+        align: 'center',
+        baseline: 'middle',
+      })
     }
   }
 
@@ -1039,6 +1362,13 @@ export function createTdScene(
         weight: 500,
         baseline: 'middle',
       })
+      // 流派标签：共鸣只看这个，必须在卡片上写清楚
+      r.text(k.school === 'ling' ? '灵' : '械', c.x + c.w - 13 * s, c.y + 21 * s, {
+        size: 9 * s,
+        color: afford ? rgba(col, 0.9) : THEME.text.muted,
+        align: 'right',
+        baseline: 'middle',
+      })
       chip(r, c.x + 12 * s, c.y + 34 * s, 62 * s, 16 * s, `${cost} 灵石`, afford ? THEME.text.gold : THEME.text.muted, 9 * s)
       r.text(k.desc, c.x + 12 * s, c.y + 58 * s, {
         size: 8 * s,
@@ -1049,13 +1379,32 @@ export function createTdScene(
     }
   }
 
+  /** 五角星：结算评价用，比 icon('star') 的四角闪更"成绩感" */
+  function starShape(cx: number, cy: number, rad: number, color: string) {
+    const ctx = r.ctx
+    ctx.save()
+    ctx.beginPath()
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI) / 5
+      const rr = i % 2 === 0 ? rad : rad * 0.44
+      const x = cx + Math.cos(a) * rr
+      const y = cy + Math.sin(a) * rr
+      if (i === 0) ctx.moveTo(x, y)
+      else ctx.lineTo(x, y)
+    }
+    ctx.closePath()
+    ctx.fillStyle = color
+    ctx.fill()
+    ctx.restore()
+  }
+
   function drawOver() {
     const k = 0.9 + 0.1 * ease.outBack(clamp01((clock - overAt) / 0.32))
     const ctx = r.ctx
     const win = state.win
     const accent = win ? THEME.ling.bright : THEME.state.hp
     const cardW = 280 * s
-    const cardH = 244 * s
+    const cardH = 272 * s
     const cx = W / 2 - cardW / 2
     const cy = H / 2 - cardH / 2
 
@@ -1087,6 +1436,23 @@ export function createTdScene(
       baseline: 'middle',
     })
 
+    // 三星评价：山门无伤为满星，鼓励把摆法磨到不漏怪
+    const stars = !win ? 0 : state.gateHp >= state.gateMax ? 3 : state.gateHp >= Math.ceil(state.gateMax * 0.6) ? 2 : 1
+    for (let i = 0; i < 3; i++) {
+      const sx2 = W / 2 + (i - 1) * 26 * s
+      const on = i < stars
+      const pop = on ? 1 + 0.05 * Math.sin(clock * 2.6 + i * 1.1) : 1
+      starShape(sx2, cy + 154 * s, 10 * s * pop, on ? THEME.text.gold : 'rgba(255,255,255,0.12)')
+    }
+    if (win) {
+      r.text(stars === 3 ? '山门无伤 · 完美守阵' : stars === 2 ? '守住阵线 · 尚可更稳' : '勉力守住 · 险象环生', W / 2, cy + 172 * s, {
+        size: 9.5 * s,
+        color: stars === 3 ? THEME.text.gold : THEME.text.muted,
+        align: 'center',
+        baseline: 'middle',
+      })
+    }
+
     // 三项战报
     const stats = [
       { l: '击杀', v: String(state.killed) },
@@ -1096,14 +1462,14 @@ export function createTdScene(
     const colW = (cardW - 32 * s) / 3
     stats.forEach((st, i) => {
       const sx = cx + 16 * s + colW * i + colW / 2
-      r.text(st.v, sx, cy + 164 * s, {
+      r.text(st.v, sx, cy + 204 * s, {
         size: 17 * s,
         color: THEME.text.primary,
         weight: 500,
         align: 'center',
         baseline: 'middle',
       })
-      r.text(st.l, sx, cy + 182 * s, {
+      r.text(st.l, sx, cy + 222 * s, {
         size: 9 * s,
         color: THEME.text.muted,
         align: 'center',
@@ -1111,7 +1477,7 @@ export function createTdScene(
       })
     })
 
-    r.text('点任意处返回山门', W / 2, cy + 214 * s, {
+    r.text('点任意处返回山门', W / 2, cy + 250 * s, {
       size: 10.5 * s,
       color: THEME.text.secondary,
       align: 'center',
@@ -1128,8 +1494,10 @@ export function createTdScene(
     ctx.translate(shake.x, shake.y)
     drawTopBar()
     drawField()
+    drawUltFx()
     drawBottomBar()
     drawPicker()
+    if (phase === 'run' && !state.pending) drawUltimateButton()
 
     if (toastLife > 0) {
       const textW = r.measure(toastText, 11.5 * s, 500)
@@ -1152,6 +1520,7 @@ export function createTdScene(
 
     drawChoice()
     drawShop()
+    drawConfirm()
     if (phase === 'over') drawOver()
   }
 
@@ -1166,5 +1535,9 @@ export function createTdScene(
     },
     setWaves,
     setPower,
+    /** 调试/自动化用：暴露按钮位置，便于无头点按验证 */
+    get ultRect() {
+      return ultRect()
+    },
   }
 }

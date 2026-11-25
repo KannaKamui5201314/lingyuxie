@@ -480,6 +480,16 @@ export function doShare(sect: Sect): boolean {
   return true
 }
 
+/**
+ * 功法与器械给塔防的常驻加成：
+ * 每学一门功法 +3% 塔威，每造一件器械 +3%——否则局外养成在塔防里毫无手感。
+ */
+export function towerPowerBonus(sect: Sect): number {
+  const learned = sect.arts.filter((a) => a.learned).length
+  const built = sect.machines.filter((m) => m.built).length
+  return 1 + learned * 0.03 + built * 0.03
+}
+
 export function isStageUnlocked(sect: Sect, index: number): boolean {
   if (index === 0) return true
   return sect.stages[index - 1]?.cleared === true

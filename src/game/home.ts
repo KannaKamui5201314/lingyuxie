@@ -395,7 +395,11 @@ export function createHomeScene(
       for (let i = 0; i < stageNodes.length; i++) {
         if (!hit(stageNodes[i], x, y)) continue
         const gi = stagePage * STAGE_PAGE + i
-        if (!isStageUnlocked(sect, gi)) return
+        if (!isStageUnlocked(sect, gi)) {
+          toast('先推演上一相，才能走到这里')
+          audio.play('hit', 0.45)
+          return
+        }
         audio.play('tap', 0.55)
         const d = sect.disciples[0]
         if (d) onSortie(d, sect.stages[gi])
@@ -466,11 +470,16 @@ export function createHomeScene(
         const bx = card.x + card.w - 14 * s - btnW
         const by = card.y + 56 * s
         if (canBreakthrough(d) && x >= bx && x <= bx + btnW && y >= by && y <= by + 22 * s) {
+          const cost = breakthroughCost(d)
           if (breakthrough(d, sect)) {
             p.vibrate(20)
             audio.play('win', 0.65)
             rebuild()
             onDirty()
+            toast(`${d.name} 突破至 ${realmName(d)}`)
+          } else {
+            toast(`灵石不足，突破需 ${cost}`)
+            audio.play('hit', 0.45)
           }
           break
         }
@@ -481,23 +490,35 @@ export function createHomeScene(
         }
       } else if (tab === 2) {
         const a = sect.arts[i]
-        if (a && !a.learned && sect.insight >= a.cost) {
-          a.learned = true
-          sect.insight -= a.cost
-          p.vibrate(15)
-          audio.play('heal', 0.6)
-          rebuild()
-          onDirty()
+        if (a && !a.learned) {
+          if (sect.insight >= a.cost) {
+            a.learned = true
+            sect.insight -= a.cost
+            p.vibrate(15)
+            audio.play('heal', 0.6)
+            rebuild()
+            onDirty()
+            toast(`已习得「${a.name}」· 塔威 +3%`)
+          } else {
+            toast(`修为不足，还差 ${a.cost - Math.floor(sect.insight)}`)
+            audio.play('hit', 0.45)
+          }
         }
       } else if (tab === 3) {
         const m = sect.machines[i]
-        if (m && !m.built && sect.stones >= m.cost) {
-          m.built = true
-          sect.stones -= m.cost
-          p.vibrate(15)
-          audio.play('shield', 0.6)
-          rebuild()
-          onDirty()
+        if (m && !m.built) {
+          if (sect.stones >= m.cost) {
+            m.built = true
+            sect.stones -= m.cost
+            p.vibrate(15)
+            audio.play('shield', 0.6)
+            rebuild()
+            onDirty()
+            toast(`已造「${m.name}」· 塔威 +3%`)
+          } else {
+            toast(`灵石不足，还差 ${m.cost - sect.stones}`)
+            audio.play('hit', 0.45)
+          }
         }
       }
       break
@@ -638,16 +659,26 @@ export function createHomeScene(
       stroke: 'rgba(79,209,176,0.16)',
       accent: 'ling',
     })
-    r.text('当前目标', goalCell.x + 14 * s, goalCell.y + 14 * s, {
+    // 目标随幕次走，而不是一句永远不变的闲话
+    const goals = [
+      '守住山门石阶，查清叛门弟子为何而来。',
+      '深入矿脉，截断机傀的自铸炉心。',
+      '封住虚空裂隙，别让虫群踏进山门。',
+    ]
+    const nextStageNow = sect.stages.find((st) => !st.cleared)
+    const goalName = nextStageNow ? nextStageNow.name.split('·')[1]?.trim() ?? nextStageNow.name : ''
+    r.text(nextStageNow ? `当前目标 · 下一相「${goalName}」` : '当前目标 · 三幕已尽', goalCell.x + 14 * s, goalCell.y + 14 * s, {
       size: 9.5 * s,
       color: THEME.ling.bright,
       baseline: 'middle',
     })
-    r.wrapText('稳固灵脉，探明昆仑地下的机关来源。', goalCell.x + 14 * s, goalCell.y + 24 * s, goalCell.w - 28 * s, {
-      size: 12 * s,
-      color: THEME.text.secondary,
-      lineHeight: 17 * s,
-    })
+    r.wrapText(
+      nextStageNow ? goals[act.act - 1] : '三幕已尽，可重演旧相磨砺阵势。',
+      goalCell.x + 14 * s,
+      goalCell.y + 24 * s,
+      goalCell.w - 28 * s,
+      { size: 12 * s, color: THEME.text.secondary, lineHeight: 17 * s },
+    )
 
     r.text('山门近况', recentTitle.x, recentTitle.y + recentTitle.h / 2, {
       size: 10 * s,
@@ -1138,8 +1169,11 @@ export function createHomeScene(
         maxWidth: c.w - 132 * s,
       })
 
-      // 奖励写在关卡右侧：让玩家知道为什么要推这一相
-      r.text(`修为 +${st.insight} · 灵石 +${st.stones}`, c.x + c.w - 14 * s, cy + 24 * s, {
+      // 奖励写在关卡右侧：重刷只发三成，标清楚就不会让人白高兴
+      const rate = st.cleared ? 0.3 : 1
+      const rwInsight = Math.round(st.insight * rate)
+      const rwStones = Math.round(st.stones * rate)
+      r.text(`修为 +${rwInsight} · 灵石 +${rwStones}${st.cleared ? '（重演）' : ''}`, c.x + c.w - 14 * s, cy + 24 * s, {
         size: 9 * s,
         color: unlocked ? THEME.text.gold : THEME.text.muted,
         align: 'right',

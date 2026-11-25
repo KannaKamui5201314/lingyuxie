@@ -18,6 +18,7 @@ import {
   rewardForStage,
   computeOffline,
   gainProgress,
+  towerPowerBonus,
   Disciple,
   Stage,
   OfflineGain,
@@ -138,10 +139,11 @@ function startTd(d: Disciple, stage: Stage) {
   const idx = Math.max(0, sect.stages.indexOf(stage))
   td = tdScenes[MAP_BY_STAGE[Math.min(MAP_BY_STAGE.length - 1, idx)]]
   td.setWaves(buildWaves((0.7 + (idx / 17) * 2.3) * (idx >= 12 ? 0.88 : 1)))
-  // 弟子越强，塔越强：把局外养成接进塔防
-  td.setPower(1 + (stage.power - 30) / 150)
+  // 弟子越强，塔越强：把局外养成（关卡强度、功法、器械）都接进塔防
+  td.setPower((1 + (stage.power - 30) / 150) * towerPowerBonus(sect))
   ;(globalThis as any).__TD = td
-  td.setup((win) => {
+  td.setup(
+    (win) => {
     const turns = 12
     const rw = stageReward(stage, win, turns)
     sect.insight += rw.insight
@@ -167,7 +169,15 @@ function startTd(d: Disciple, stage: Stage) {
         : `失守 · 修为 +${rw.insight} 灵石 +${rw.stones}`,
     )
     phase = 'home'
-  })
+    },
+    () => {
+      // 撤退：不结算、不发奖励，避免把"失守"奖当补偿刷
+      saveSect(p, sect)
+      home.goHome()
+      home.toast('已退回山门 · 本局未结算')
+      phase = 'home'
+    },
+  )
   phase = 'td'
   p.vibrate(12)
 }
@@ -300,7 +310,12 @@ function drawPhase(time: number) {
   }
 
   drawStarfield(time)
-  if (phase === 'title') renderTitle(r, p, s, time)
+  if (phase === 'title') {
+    renderTitle(r, p, s, time, {
+      cleared: sect.stages.filter((st) => st.cleared).length,
+      total: sect.stages.length,
+    })
+  }
   else renderChapter(r, p, s, Math.min(1, (time - chapterAt) / 800))
 }
 

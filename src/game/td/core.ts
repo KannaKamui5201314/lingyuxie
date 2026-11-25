@@ -118,6 +118,10 @@ export interface TdTower {
   splash: number
   /** 命中后减速时长 */
   slowHit: number
+  /** 灵/械流派：相邻异派塔之间会形成共鸣 */
+  school: 'ling' | 'xie'
+  /** 与之共鸣的塔位下标 */
+  links: number[]
 }
 
 export interface Relic {
@@ -240,6 +244,10 @@ export interface TdState {
   powerMul: number
   /** 敌人生成序号：跨波次唯一，避免特效按 id 记录时串台 */
   nextId: number
+  /** 神通能量：击杀与时间累积，满值可放一次天倾 */
+  energy: number
+  /** 本局放了几次神通 */
+  ultCount: number
 }
 
 export const TOWER_KINDS = {
@@ -251,7 +259,8 @@ export const TOWER_KINDS = {
     interval: 0.85,
     splash: 0,
     slowHit: 0,
-    desc: '单体高伤，剑气破甲',
+    school: 'ling',
+    desc: '灵修单体高伤，剑气破甲',
   },
   aruo: {
     name: '阿箬',
@@ -261,7 +270,8 @@ export const TOWER_KINDS = {
     interval: 0.62,
     splash: 44,
     slowHit: 0,
-    desc: '范围溅射，一扫一片',
+    school: 'xie',
+    desc: '械修范围溅射，一扫一片',
   },
   tietou: {
     name: '铁头',
@@ -271,7 +281,8 @@ export const TOWER_KINDS = {
     interval: 0.7,
     splash: 0,
     slowHit: 1.4,
-    desc: '命中减速，拖住机潮',
+    school: 'xie',
+    desc: '械修减速，拖住机潮',
   },
 } as const
 
@@ -302,6 +313,8 @@ export function createTd(map: TdMap = MAPS[0]): TdState {
     pending: null,
     powerMul: 1,
     nextId: 0,
+    energy: 0,
+    ultCount: 0,
   }
 }
 
@@ -322,8 +335,97 @@ export function buildTower(s: TdState, slot: number, kind: TowerKind, cost: numb
     cd: 0,
     splash: k.splash,
     slowHit: k.slowHit,
+    school: k.school,
+    links: [],
   })
+  computeResonance(s)
   return true
+}
+
+/** 共鸣距离（地图单位）：相邻塔位大多落在此范围内 */
+export const RESONANCE_RANGE = 168
+export const RESONANCE_MAX_LINKS = 3
+export const RESONANCE_PER_LINK = 0.07
+
+/**
+ * 灵械共鸣：不同流派的塔相邻时互相牵引，彼此增伤。
+ * 这是「灵与械」在战斗层面的落点——逼玩家把两种弟子摆到一处，而不是全堆同一种。
+ */
+export function computeResonance(s: TdState) {
+  for (const t of s.towers) t.links = []
+  for (let i = 0; i < s.towers.length; i++) {
+    for (let j = i + 1; j < s.towers.length; j++) {
+      const a = s.towers[i]
+      const b = s.towers[j]
+      if (a.school === b.school) continue
+      const pa = s.map.slots[a.slot]
+      const pb = s.map.slots[b.slot]
+      if (!pa || !pb) continue
+      if (Math.hypot(pa.x - pb.x, pa.y - pb.y) > RESONANCE_RANGE) continue
+      a.links.push(b.slot)
+      b.links.push(a.slot)
+    }
+  }
+}
+
+/** 单塔的共鸣增伤倍率，连得越多加成越高，但封顶避免堆叠失真 */
+export function resonanceMul(t: TdTower): number {
+  return 1 + RESONANCE_PER_LINK * Math.min(RESONANCE_MAX_LINKS, t.links.length)
+}
+
+/** 全场共鸣连线的塔位对，供渲染画牵引光线 */
+export function resonancePairs(s: TdState): { a: number; b: number }[] {
+  const out: { a: number; b: number }[] = []
+  for (const t of s.towers) {
+    for (const other of t.links) {
+      if (t.slot < other) out.push({ a: t.slot, b: other })
+    }
+  }
+  return out
+}
+
+/** 神通：攒满一管打一次天倾，做成可控的爆发点而不是随机技能 */
+export const ULT_COST = 100
+export const ULT_TRICKLE = 1.25
+export const ULT_KILL = 2.2
+export const ULT_BOSS = 9
+
+export function ultimateReady(s: TdState): boolean {
+  return s.energy >= ULT_COST && !s.over && !s.pending
+}
+
+export interface UltHit {
+  x: number
+  y: number
+  dmg: number
+}
+
+/**
+ * 天倾：全场敌人大幅掉血并长时间减速。
+ * 不改移动逻辑，只借已有的 slow 字段，避免与塔的减速互相覆盖。
+ */
+export function castUltimate(s: TdState): { hits: UltHit[]; deaths: { x: number; y: number; boss: boolean }[] } | null {
+  if (!ultimateReady(s)) return null
+  s.energy = 0
+  s.ultCount++
+  const base = Math.round(26 * s.powerMul * s.dmgMul)
+  const hits: UltHit[] = []
+  const deaths: { x: number; y: number; boss: boolean }[] = []
+  const snapshot = [...s.enemies]
+  for (const e of snapshot) {
+    const dmg = base + Math.round(e.maxHp * 0.14)
+    e.hp -= dmg
+    e.slow = Math.max(e.slow, 2.4)
+    hits.push({ x: e.x, y: e.y, dmg })
+    if (e.hp <= 0) {
+      s.gold += Math.round(e.bounty * s.goldMul)
+      s.killed++
+      deaths.push({ x: e.x, y: e.y, boss: e.boss })
+      const idx = s.enemies.indexOf(e)
+      if (idx >= 0) s.enemies.splice(idx, 1)
+    }
+  }
+  return { hits, deaths }
 }
 
 export function upgradeTower(s: TdState, slot: number, cost: number): boolean {
@@ -407,6 +509,7 @@ export function tickTd(s: TdState, dt: number, waves: TdWaveItem[]): TdTickResul
   const res: TdTickResult = { hits: [], deaths: [], leaked: 0, killed: 0 }
   if (s.over || s.pending) return res
   s.time += dt
+  if (s.energy < ULT_COST) s.energy = Math.min(ULT_COST, s.energy + dt * ULT_TRICKLE)
 
   // 出怪
   const wave = waves[s.waveIndex]
@@ -490,8 +593,9 @@ export function tickTd(s: TdState, dt: number, waves: TdWaveItem[]): TdTickResul
       }
     }
     let dmgSum = 0
+    const resMul = resonanceMul(t)
     for (const e of targets) {
-      const dmg = Math.round(t.damage * s.dmgMul * (support ? 0.5 : 1))
+      const dmg = Math.round(t.damage * s.dmgMul * resMul * (support ? 0.5 : 1))
       e.hp -= dmg
       dmgSum += dmg
       const slow = Math.max(t.slowHit, s.globalSlow)
@@ -500,6 +604,8 @@ export function tickTd(s: TdState, dt: number, waves: TdWaveItem[]): TdTickResul
         s.gold += Math.round(e.bounty * s.goldMul)
         s.killed++
         res.killed++
+        // 击杀回能：打得越凶，神通转得越快，形成"清场—爆发"的节奏
+        s.energy = Math.min(ULT_COST, s.energy + (e.boss ? ULT_BOSS : ULT_KILL))
         res.deaths.push({ x: e.x, y: e.y, boss: e.boss })
         const idx = s.enemies.indexOf(e)
         if (idx >= 0) s.enemies.splice(idx, 1)
