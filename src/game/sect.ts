@@ -142,7 +142,7 @@ export function createSect(): Sect {
     insight: 86,
     cores: 12,
     disciples: [
-      { id: 'd1', name: '沈砚', realmIndex: 2, progress: 40, path: 'ling' },
+      { id: 'd1', name: '陈听风', realmIndex: 2, progress: 40, path: 'ling' },
       { id: 'd2', name: '阿箬', realmIndex: 1, progress: 70, path: 'ling' },
       { id: 'd3', name: '铁头', realmIndex: 3, progress: 20, path: 'xie' },
       { id: 'd4', name: '无名', realmIndex: 0, progress: 12, path: 'both' },
@@ -166,8 +166,8 @@ export function createSect(): Sect {
     stages: [
       {
         id: 's1',
-        name: '第一相 · 试剑石',
-        subtitle: '外门弟子不服掌门之位，堵在山门前',
+        name: '第一段 · 异象后的归途',
+        subtitle: '改编推演：异象降临后，兄妹讨论传闻并准备物资',
         power: 30,
         insight: 12,
         stones: 30,
@@ -177,8 +177,8 @@ export function createSect(): Sect {
       },
       {
         id: 's2',
-        name: '第二相 · 同门之争',
-        subtitle: '叛门弟子结阵而来，剑指同袍',
+        name: '第二段 · 寻妹启程',
+        subtitle: '原创承接：踏上寻妹之旅，在追寻中开始修行',
         power: 44,
         insight: 18,
         stones: 45,
@@ -188,8 +188,8 @@ export function createSect(): Sect {
       },
       {
         id: 's3',
-        name: '第三相 · 灵兽之潮',
-        subtitle: '山后灵兽暴动，兽群冲上山道',
+        name: '第三段 · 炼气入门',
+        subtitle: '改编推演：修习炼气口诀，建立最初的灵力循环',
         power: 58,
         insight: 26,
         stones: 70,
@@ -199,8 +199,8 @@ export function createSect(): Sect {
       },
       {
         id: 's4',
-        name: '第四相 · 断崖伏击',
-        subtitle: '半路截杀，退路已被封死',
+        name: '第四段 · 灵法初试',
+        subtitle: '原创关卡：用阵位与灵法应对逐渐增强的敌袭',
         power: 72,
         insight: 32,
         stones: 86,
@@ -210,8 +210,8 @@ export function createSect(): Sect {
       },
       {
         id: 's5',
-        name: '第五相 · 长老拦路',
-        subtitle: '门规问罪，三位长老亲自出手',
+        name: '第五段 · 修为突破',
+        subtitle: '改编成长：沉淀修为、突破境界，打开新的战术选择',
         power: 86,
         insight: 40,
         stones: 104,
@@ -221,8 +221,8 @@ export function createSect(): Sect {
       },
       {
         id: 's6',
-        name: '第六相 · 灵兽王',
-        subtitle: '兽王自深山踏出，山门为之一震',
+        name: '第六段 · 远行线索',
+        subtitle: '原创承接：沿着线索继续追寻陈听雨的去向',
         power: 100,
         insight: 52,
         stones: 130,
@@ -232,8 +232,8 @@ export function createSect(): Sect {
       },
       {
         id: 's7',
-        name: '第七相 · 矿脉异动',
-        subtitle: '地底传出规律的齿轮咬合声',
+        name: '第七段 · 机关初见',
+        subtitle: '改编推演：初次接触机械力量，认识另一条成长道路',
         power: 108,
         insight: 56,
         stones: 140,
@@ -243,8 +243,8 @@ export function createSect(): Sect {
       },
       {
         id: 's8',
-        name: '第八相 · 齿轮之潮',
-        subtitle: '成群的游猎机傀自裂隙涌出',
+        name: '第八段 · 灵械并用',
+        subtitle: '原创关卡：在单局中搭配灵修与械修的不同职责',
         power: 122,
         insight: 64,
         stones: 156,
@@ -254,8 +254,8 @@ export function createSect(): Sect {
       },
       {
         id: 's9',
-        name: '第九相 · 铁幕之下',
-        subtitle: '重装机傀守着一条废弃灵脉',
+        name: '第九段 · 共鸣阵式',
+        subtitle: '游戏化玩法：让不同流派相邻布阵，激活灵械共鸣',
         power: 136,
         insight: 72,
         stones: 172,
@@ -265,8 +265,8 @@ export function createSect(): Sect {
       },
       {
         id: 's10',
-        name: '第十相 · 熔炉深处',
-        subtitle: '机械在熔炉里自我铸造',
+        name: '第十段 · 机关进阶',
+        subtitle: '原创关卡：提升机关效率，选择适合自己的灵械配比',
         power: 150,
         insight: 80,
         stones: 190,
@@ -276,8 +276,8 @@ export function createSect(): Sect {
       },
       {
         id: 's11',
-        name: '第十一相 · 机傀军团',
-        subtitle: '成建制推进，不再是散兵游勇',
+        name: '第十一段 · 合流之路',
+        subtitle: '游戏化成长：修为与器械相互支撑，形成完整阵容',
         power: 164,
         insight: 90,
         stones: 210,
@@ -287,8 +287,8 @@ export function createSect(): Sect {
       },
       {
         id: 's12',
-        name: '第十二相 · 铸主',
-        subtitle: '与造物者对视，它睁开了眼',
+        name: '第十二段 · 融合试炼',
+        subtitle: '原创关卡：检验灵与械协同，为虫族战线做准备',
         power: 178,
         insight: 104,
         stones: 240,
@@ -298,8 +298,8 @@ export function createSect(): Sect {
       },
       {
         id: 's13',
-        name: '第十三相 · 虫群初现',
-        subtitle: '虚空裂开，虫族自裂缝中涌出',
+        name: '第十三段 · 虫族战线',
+        subtitle: '按作者给定方向改编：进入与虫族交锋的阶段',
         power: 186,
         insight: 108,
         stones: 250,
@@ -309,8 +309,8 @@ export function createSect(): Sect {
       },
       {
         id: 's14',
-        name: '第十四相 · 腐殖之丘',
-        subtitle: '被啃食的灵脉，只剩甲壳与粘液',
+        name: '第十四段 · 虫巢边缘',
+        subtitle: '原创关卡：识别虫群推进规律，守住补给与退路',
         power: 200,
         insight: 116,
         stones: 268,
@@ -320,8 +320,8 @@ export function createSect(): Sect {
       },
       {
         id: 's15',
-        name: '第十五相 · 母巢边缘',
-        subtitle: '灵与械第一次并肩，只为活下来',
+        name: '第十五段 · 灵械共战',
+        subtitle: '改编主轴：灵法与机械飞升路线开始并肩作战',
         power: 214,
         insight: 126,
         stones: 288,
@@ -331,8 +331,8 @@ export function createSect(): Sect {
       },
       {
         id: 's16',
-        name: '第十六相 · 虫潮之海',
-        subtitle: '无边无际，看不到尽头',
+        name: '第十六段 · 虫族推进',
+        subtitle: '原创高压关卡：以布局、克制与技能时机对抗虫潮',
         power: 228,
         insight: 138,
         stones: 310,
@@ -342,8 +342,8 @@ export function createSect(): Sect {
       },
       {
         id: 's17',
-        name: '第十七相 · 母虫',
-        subtitle: '巢穴核心，一切虫群的源头',
+        name: '第十七段 · 母巢核心',
+        subtitle: '游戏化终局铺垫：追查虫群源头，同时寻找亲人线索',
         power: 242,
         insight: 150,
         stones: 336,
@@ -353,8 +353,8 @@ export function createSect(): Sect {
       },
       {
         id: 's18',
-        name: '第十八相 · 宇宙之主',
-        subtitle: '万灵归一，此界再无内外之分',
+        name: '第十八段 · 终局抉择',
+        subtitle: '方向性终章占位：寻妹、修仙、灵械与虫族冲突汇合',
         power: 260,
         insight: 180,
         stones: 400,
@@ -458,26 +458,6 @@ export function recruitDisciple(sect: Sect): Disciple | null {
   }
   sect.disciples.push(d)
   return d
-}
-
-export const SHARE_DAILY_LIMIT = 3
-export const SHARE_REWARD_STONES = 30
-
-export function shareLeft(sect: Sect): number {
-  if (sect.share.date !== todayKey()) return SHARE_DAILY_LIMIT
-  return Math.max(0, SHARE_DAILY_LIMIT - sect.share.count)
-}
-
-export function doShare(sect: Sect): boolean {
-  const today = todayKey()
-  if (sect.share.date !== today) {
-    sect.share.date = today
-    sect.share.count = 0
-  }
-  if (sect.share.count >= SHARE_DAILY_LIMIT) return false
-  sect.share.count++
-  sect.stones += SHARE_REWARD_STONES
-  return true
 }
 
 /**

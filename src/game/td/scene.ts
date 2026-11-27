@@ -28,8 +28,10 @@ import {
 } from './core'
 
 const TOWER_COST: Record<TowerKind, number> = { shen: 80, aruo: 70, tietou: 60 }
+const TOWER_ROLE: Record<TowerKind, string> = { shen: '专克重甲', aruo: '范围输出', tietou: '减速快敌' }
 const KIND_TONE: Record<TowerKind, Tone> = { shen: 'ling', aruo: 'xie', tietou: 'gold' }
 const KIND_ORDER: TowerKind[] = ['shen', 'aruo', 'tietou']
+const ACT_LABELS = ['寻妹修行', '灵械融合', '虫族战线']
 /** 弹道颜色跟塔的定位走：灵修青碧、械修钢蓝、铁头金 */
 const KIND_BEAM: Record<TowerKind, string> = {
   shen: 'rgba(123,240,208,0.85)',
@@ -132,14 +134,14 @@ export function createTdScene(
     bottom.children = [...(bottom.children ?? []), c]
   }
   root.children = [topBar, field, bottom]
-  // 刘海屏：顶栏和底栏都要让出安全区，否则山门血量会被状态栏挡住
+  // 刘海屏：顶栏和底栏都要让出安全区，否则防线血量会被状态栏挡住
   const insTop = p.safeTop || 0
   const insBottom = p.safeBottom || 0
   layout(root, 0, insTop, W, H - insTop - insBottom)
 
   /**
    * 地图路径与塔位按整屏高度设计，实际场地要扣掉顶栏和塔选择栏，
-   * 所以按场地高度等比缩放并上下居中，否则山门和后半段路径会跑到屏幕外。
+   * 所以按场地高度等比缩放并上下居中，避免防线和后半段路径跑到屏幕外。
    */
   let mapMinY = 0
   let mapMaxY = 1
@@ -326,16 +328,16 @@ export function createTdScene(
       audio.play('tap', 0.5)
       return
     }
-    // 开始按钮：至少一位弟子守阵才开战，否则进去也是白送
+    // 开始按钮：至少部署一位伙伴才能进入战斗，否则防线无人守护
     if (phase === 'place' && hit(startBtn, x, y)) {
       if (state.towers.length === 0) {
-        toast('先点塔位布下一位弟子，再开战')
+        toast('先点塔位部署一位伙伴，再开战')
         audio.play('hit', 0.5)
         return
       }
       phase = 'run'
       lastWave = -1
-      // 开战后清掉布阵选择，否则"选一位弟子驻守"的提示会一直挂在战场上
+      // 开战后清掉布阵选择，避免部署提示一直挂在战场上
       pickedSlot = -1
       selectedSlot = -1
       audio.play('tap', 0.6)
@@ -375,7 +377,7 @@ export function createTdScene(
           } else if (!hintShown && state.towers.length >= 2) {
             // 只教一次：新玩家很容易全堆同一种塔，共鸣机制就完全感受不到
             hintShown = true
-            toast('灵与械相邻布阵可共鸣增伤，别只堆同一种弟子')
+            toast('灵与械相邻布阵可共鸣增伤，别只堆同一种单位')
           }
           pickedSlot = -1
         } else {
@@ -464,7 +466,7 @@ export function createTdScene(
     if (state.waveIndex !== lastWave) {
       lastWave = state.waveIndex
       const w = waveList[state.waveIndex]
-      bannerText = `第 ${state.waveIndex + 1} 波`
+      bannerText = `${ACT_LABELS[Math.min(ACT_LABELS.length - 1, mapIndex)]} · 第 ${state.waveIndex + 1} 波`
       bannerSub = w ? `${w.name}${w.boss ? ' · 首领' : ''}` : ''
       bannerLife = 1.7
     }
@@ -820,7 +822,7 @@ export function createTdScene(
     const cx = W / 2 - cardW / 2
     const cy = H / 2 - cardH / 2
     panel(r, cx, cy, cardW, cardH, 16 * s, { stroke: 'rgba(232,193,112,0.28)' })
-    r.text('撤退回山门？', W / 2, cy + 40 * s, {
+    r.text('结束当前关卡？', W / 2, cy + 40 * s, {
       size: 17 * s,
       color: THEME.text.primary,
       weight: 500,
@@ -912,7 +914,7 @@ export function createTdScene(
     // 共鸣光弧：画在路径之上、塔之下，视线不被挡
     drawResonance()
 
-    // 终点：山门。漏怪时闪红
+    // 防线终点：漏怪时闪红
     const end = state.map.path[state.map.path.length - 1]
     const ex = end.x * s
     const ey = mapY(end.y)
@@ -923,7 +925,7 @@ export function createTdScene(
     r.circle(ex, ey, (22 + pulse * 4) * s, rgba(gateColor, 0.1 + gf * 0.25))
     ring(r, ex, ey, 16 * s, rgba(gateColor, 0.55 + gf * 0.4), 1.6 * s)
     icon(r, 'gate', ex, ey - 1 * s, 15 * s, gateColor, 1.5)
-    r.text('山门', ex, ey + 24 * s, {
+    r.text('防线', ex, ey + 24 * s, {
       size: 9.5 * s,
       color: rgba(gateColor, 0.9),
       align: 'center',
@@ -1025,7 +1027,7 @@ export function createTdScene(
       if (born === undefined) seen.set(e.id, clock)
       const grow = ease.outBack(clamp01((clock - (born ?? clock)) / 0.26))
       const rr = rad * (0.55 + 0.45 * grow)
-      const body = e.boss ? '#9A6BE0' : e.slow > 0 ? '#5FB2D6' : THEME.xie.base
+      const body = e.boss ? '#9A6BE0' : e.armor > 0 ? '#C77F54' : e.slow > 0 ? '#5FB2D6' : THEME.xie.base
 
       // 朝向尾迹：沿当前路段方向拖一串淡影，圆点也有“行军感”
       const pa2 = state.map.path[Math.min(e.seg, state.map.path.length - 2)] ?? state.map.path[0]
@@ -1041,12 +1043,46 @@ export function createTdScene(
       }
 
       r.circle(cx, cy, rr * 1.85, rgba(body, 0.09))
-      ring(r, cx, cy, rr + 2.5 * s, rgba(body, 0.4), 1 * s)
-      r.circle(cx, cy, rr, rgba(body, 0.85))
-      ring(r, cx, cy, rr, 'rgba(8,12,18,0.4)', 1 * s)
+      if (e.armor > 0) {
+        // 甲壳靶使用硬边六角轮廓，与圆形快靶区分；不依赖额外图片素材。
+        ctx.save()
+        ctx.beginPath()
+        for (let side = 0; side < 6; side++) {
+          const angle = (Math.PI / 3) * side - Math.PI / 6
+          const px = cx + Math.cos(angle) * (rr + 2.5 * s)
+          const py = cy + Math.sin(angle) * (rr + 2.5 * s)
+          if (side === 0) ctx.moveTo(px, py)
+          else ctx.lineTo(px, py)
+        }
+        ctx.closePath()
+        ctx.fillStyle = rgba(body, 0.9)
+        ctx.fill()
+        ctx.strokeStyle = 'rgba(255,211,164,0.9)'
+        ctx.lineWidth = 1.5 * s
+        ctx.stroke()
+        ctx.restore()
+      } else {
+        // 快速目标用细菱形剪影，方向朝向其前进路线。
+        ctx.save()
+        ctx.translate(cx, cy)
+        ctx.rotate(Math.atan2(ndy, ndx))
+        ctx.beginPath()
+        ctx.moveTo(rr + 2 * s, 0)
+        ctx.lineTo(-rr * 0.55, -rr * 0.72)
+        ctx.lineTo(-rr * 0.25, 0)
+        ctx.lineTo(-rr * 0.55, rr * 0.72)
+        ctx.closePath()
+        ctx.fillStyle = rgba(body, 0.88)
+        ctx.fill()
+        ctx.strokeStyle = rgba(body, 0.66)
+        ctx.lineWidth = 1 * s
+        ctx.stroke()
+        ctx.restore()
+      }
       r.circle(cx - rr * 0.2, cy - rr * 0.22, rr * 0.3, 'rgba(255,255,255,0.4)')
 
       if (e.boss) ring(r, cx, cy, rr + 5 * s, 'rgba(178,123,255,0.55)', 1.4 * s)
+      if (e.armor > 0) ring(r, cx, cy, rr + 4 * s, 'rgba(231,157,99,0.82)', 1.5 * s)
       if (e.slow > 0) ring(r, cx, cy, rr + 4 * s, 'rgba(120,200,240,0.6)', 1 * s, [3 * s, 3 * s])
 
       const fl = flash.get(e.id) ?? 0
@@ -1060,7 +1096,7 @@ export function createTdScene(
         const bw = rad * 2.3
         const hy = cy - rad - 8 * s
         fillRR(ctx, cx - bw / 2, hy, bw, 3.5 * s, 1.75 * s, 'rgba(0,0,0,0.55)')
-        const hpColor = e.boss ? '#B27BFF' : ratio < 0.34 ? THEME.state.warning : THEME.state.hp
+        const hpColor = e.boss ? '#B27BFF' : e.armor > 0 ? '#E79D63' : ratio < 0.34 ? THEME.state.warning : THEME.state.hp
         fillRR(ctx, cx - bw / 2, hy, Math.max(1.5 * s, bw * ratio), 3.5 * s, 1.75 * s, hpColor)
       }
     }
@@ -1119,7 +1155,7 @@ export function createTdScene(
       const sl = state.map.slots[pickedSlot]
       const px = sl.x * s
       const py = mapY(sl.y)
-      r.text('选一位弟子驻守', px, py - 40 * s, {
+      r.text('选一位伙伴驻守', px, py - 40 * s, {
         size: 11 * s,
         color: THEME.text.gold,
         align: 'center',
@@ -1170,7 +1206,7 @@ export function createTdScene(
       const y = field.y + 22 * s + (1 - ease.outCubic(inA)) * -20 * s
       ctx.save()
       ctx.globalAlpha = a
-      const bwid = 176 * s
+      const bwid = 240 * s
       panel(r, W / 2 - bwid / 2, y, bwid, 46 * s, 12 * s, {
         fill: 'rgba(18,24,32,0.92)',
         stroke: 'rgba(232,193,112,0.3)',
@@ -1182,7 +1218,7 @@ export function createTdScene(
         align: 'center',
         baseline: 'middle',
       })
-      r.text(bannerSub, W / 2, y + 33 * s, {
+      r.text(`${bannerSub}${bannerSub.includes('重甲') || bannerSub.includes('装甲') || bannerSub.includes('甲壳') ? ' · 灵剑破甲' : bannerSub.includes('迅行') || bannerSub.includes('侦行') ? ' · 缚灵弩减速' : ''}`, W / 2, y + 33 * s, {
         size: 9.5 * s,
         color: THEME.text.secondary,
         align: 'center',
@@ -1221,8 +1257,10 @@ export function createTdScene(
     if (phase === 'place' && waveList.length > 0) {
       const w0 = waveList[0]
       const hasBoss = waveList.some((w) => w.boss)
-      const label = `共 ${waveList.length} 波${hasBoss ? ' · 末位首领' : ''}`
-      const sub = `首波 ${w0.name} ×${w0.count}`
+      const label = `${ACT_LABELS[Math.min(ACT_LABELS.length - 1, mapIndex)]} · 共 ${waveList.length} 波${hasBoss ? ' · 首领' : ''}`
+      const sub = w0.mix
+        ? `首波 ${w0.count} 只混编 · 注意不同目标特性`
+        : `首波 ${w0.name} ×${w0.count}`
       const cw = 216 * s
       const cyy = f.y + 14 * s
       panel(r, W / 2 - cw / 2, cyy, cw, 58 * s, 12 * s, {
@@ -1244,7 +1282,7 @@ export function createTdScene(
         baseline: 'middle',
       })
       // 开局就把满星条件说清楚，否则结算给三星也没人知道是怎么来的
-      r.text('满星：山门无伤', W / 2, cyy + 44 * s, {
+      r.text('满星：防线无损', W / 2, cyy + 44 * s, {
         size: 9 * s,
         color: THEME.text.muted,
         align: 'center',
@@ -1274,10 +1312,10 @@ export function createTdScene(
     ctx.fillRect(0, 0, W, bottom)
     r.rect(0, bottom, W, 1, 'rgba(255,255,255,0.04)')
 
-    // 山门血量
+    // 防线耐久
     const ratio = Math.max(0, state.gateHp / Math.max(1, state.gateMax))
     const hpColor = ratio < 0.4 ? THEME.state.hp : THEME.ling.base
-    r.text(`山门 ${state.gateHp}/${state.gateMax}`, gateCell.x, gateCell.y + 8 * s, {
+    r.text(`防线 ${state.gateHp}/${state.gateMax}`, gateCell.x, gateCell.y + 8 * s, {
       size: 12.5 * s,
       color: ratio < 0.4 ? THEME.state.hp : THEME.text.primary,
       weight: 500,
@@ -1370,7 +1408,7 @@ export function createTdScene(
         baseline: 'middle',
       })
       chip(r, c.x + 12 * s, c.y + 34 * s, 62 * s, 16 * s, `${cost} 灵石`, afford ? THEME.text.gold : THEME.text.muted, 9 * s)
-      r.text(k.desc, c.x + 12 * s, c.y + 58 * s, {
+      r.text(`${TOWER_ROLE[kind]} · ${k.desc}`, c.x + 12 * s, c.y + 58 * s, {
         size: 8 * s,
         color: THEME.text.muted,
         baseline: 'middle',
@@ -1422,21 +1460,21 @@ export function createTdScene(
     r.circle(W / 2, cy + 54 * s, 26 * s, rgba(win ? THEME.ling.base : THEME.state.hp, 0.1 + pulse * 0.06))
     icon(r, win ? 'check' : 'gate', W / 2, cy + 54 * s, 24 * s, accent, 2)
 
-    r.text(win ? '守 住 了' : '山 门 失 守', W / 2, cy + 100 * s, {
+    r.text(win ? '守 住 了' : '演 练 失 守', W / 2, cy + 100 * s, {
       size: 25 * s,
       color: accent,
       weight: 500,
       align: 'center',
       baseline: 'middle',
     })
-    r.text(win ? '灵潮退去，山门无恙' : '机潮漫过石阶，来日再战', W / 2, cy + 128 * s, {
+    r.text(win ? '战线暂稳 · 本段演练完成' : '防线失守 · 调整布阵后再试', W / 2, cy + 128 * s, {
       size: 10.5 * s,
       color: THEME.text.muted,
       align: 'center',
       baseline: 'middle',
     })
 
-    // 三星评价：山门无伤为满星，鼓励把摆法磨到不漏怪
+    // 三星评价：防线无损为满星，鼓励优化布阵
     const stars = !win ? 0 : state.gateHp >= state.gateMax ? 3 : state.gateHp >= Math.ceil(state.gateMax * 0.6) ? 2 : 1
     for (let i = 0; i < 3; i++) {
       const sx2 = W / 2 + (i - 1) * 26 * s
@@ -1445,7 +1483,7 @@ export function createTdScene(
       starShape(sx2, cy + 154 * s, 10 * s * pop, on ? THEME.text.gold : 'rgba(255,255,255,0.12)')
     }
     if (win) {
-      r.text(stars === 3 ? '山门无伤 · 完美守阵' : stars === 2 ? '守住阵线 · 尚可更稳' : '勉力守住 · 险象环生', W / 2, cy + 172 * s, {
+      r.text(stars === 3 ? '防线无损 · 完美守阵' : stars === 2 ? '守住阵线 · 尚可更稳' : '勉力守住 · 险象环生', W / 2, cy + 172 * s, {
         size: 9.5 * s,
         color: stars === 3 ? THEME.text.gold : THEME.text.muted,
         align: 'center',
@@ -1457,7 +1495,7 @@ export function createTdScene(
     const stats = [
       { l: '击杀', v: String(state.killed) },
       { l: '波次', v: `${Math.min(state.waveIndex + 1, waveList.length)}/${waveList.length}` },
-      { l: '山门', v: `${state.gateHp}/${state.gateMax}` },
+      { l: '防线', v: `${state.gateHp}/${state.gateMax}` },
     ]
     const colW = (cardW - 32 * s) / 3
     stats.forEach((st, i) => {
@@ -1477,7 +1515,7 @@ export function createTdScene(
       })
     })
 
-    r.text('点任意处返回山门', W / 2, cy + 250 * s, {
+    r.text('点任意处继续旅程', W / 2, cy + 250 * s, {
       size: 10.5 * s,
       color: THEME.text.secondary,
       align: 'center',

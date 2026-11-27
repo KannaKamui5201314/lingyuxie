@@ -1,70 +1,84 @@
-import { MAPS, TdWaveItem, applyRelic, buildTower, buyShop, createTd, SHOP_ITEMS, tickTd, upgradeTower } from '../game/td/core'
-import { TowerKind } from '../game/td/core'
+import { MAPS, TowerKind, applyRelic, buildTower, buildWaves, buyShop, createTd, SHOP_ITEMS, tickTd, upgradeTower } from '../game/td/core'
 
 declare const console: { log(...a: unknown[]): void }
 
-function buildWaves(mul: number): TdWaveItem[] {
-  const m = (v: number) => Math.round(v * mul)
-  return [
-    { name: '杂兵', hp: m(212), speed: 34, count: 6, gap: 1.0 },
-    { name: '疾行者', hp: m(174), speed: 54, count: 8, gap: 0.78 },
-    { name: '重甲', hp: m(531), speed: 26, count: 4, gap: 1.5 },
-    { name: '首领', hp: m(2150), speed: 22, count: 1, gap: 0, boss: true },
-  ]
+const COST: Record<TowerKind, number> = { shen: 80, aruo: 70, tietou: 60 }
+const PLANS: Record<string, TowerKind[]> = {
+  '同塔速铺': ['aruo', 'aruo', 'aruo', 'aruo', 'aruo', 'aruo', 'aruo'],
+  '灵械混编': ['shen', 'tietou', 'aruo', 'shen', 'tietou', 'aruo', 'shen'],
+  '减速优先': ['tietou', 'tietou', 'aruo', 'tietou', 'aruo', 'shen', 'tietou'],
 }
 
-const COST: Record<TowerKind, number> = { shen: 80, aruo: 70, tietou: 60 }
-
-function ai(s: ReturnType<typeof createTd>) {
-  const built = new Set(s.towers.map((t) => t.slot))
-  if (s.towers.length < s.map.slots.length) {
-    for (let i = 0; i < s.map.slots.length; i++) {
-      if (built.has(i)) continue
-      for (const k of ['aruo', 'shen', 'tietou'] as TowerKind[]) {
-        if (buildTower(s, i, k, COST[k])) return
-      }
-    }
-  } else {
-    for (const item of SHOP_ITEMS) {
-      if (buyShop(s, item)) return
-    }
-    for (const t of s.towers) {
-      if (upgradeTower(s, t.slot, 50 * t.level)) return
-    }
+function seedRandom(seed: number) {
+  let state = seed >>> 0
+  Math.random = () => {
+    state = (state * 1664525 + 1013904223) >>> 0
+    return state / 0x100000000
   }
 }
 
-function run(mul: number, mapIndex: number, powerMul: number) {
+function chooseRelic(s: ReturnType<typeof createTd>) {
+  const rank = ['damage', 'speed', 'range', 'slow', 'mixed', 'instant', 'gold', 'gate']
+  const selected = s.pending?.slice().sort((a, b) => rank.indexOf(a.kind) - rank.indexOf(b.kind))[0]
+  if (selected) applyRelic(s, selected)
+  s.pending = null
+}
+
+function simulate(stage: number, plan: TowerKind[], seed: number) {
+  seedRandom(seed)
+  const mapIndex = stage < 6 ? 0 : stage < 12 ? 1 : 2
   const s = createTd(MAPS[mapIndex])
-  s.powerMul = powerMul
-  const waves = buildWaves(mul)
+  const power = (1 + (stage * 14) / 150) * 1.09 // 两门已学功法 + 一件已造机关
+  const multiplier = (0.7 + (stage / 17) * 2.3) * (stage >= 12 ? 0.88 : 1)
+  s.powerMul = power
+  const theme = stage < 6 ? 'practice' : stage < 12 ? 'machine' : 'insect'
+  const waves = buildWaves(multiplier, theme)
+  let slot = 0
   let guard = 0
-  while (!s.over && guard++ < 40000) {
-    if (s.pending) {
-      // 模拟“选第一张”，不优化
-      applyRelic(s, s.pending[0])
-      s.pending = null
-    }
+
+  while (!s.over && guard++ < 50000) {
+    if (s.pending) chooseRelic(s)
     tickTd(s, 1 / 30, waves)
-    ai(s)
+
+    while (slot < Math.min(s.map.slots.length, plan.length) && s.gold >= COST[plan[slot]]) {
+      if (buildTower(s, slot, plan[slot], COST[plan[slot]])) slot++
+      else break
+    }
+    if (slot >= Math.min(s.map.slots.length, plan.length)) {
+      let bought = false
+      for (const item of SHOP_ITEMS) {
+        if (buyShop(s, item)) {
+          bought = true
+          break
+        }
+      }
+      if (!bought) {
+        for (const tower of s.towers) {
+          if (upgradeTower(s, tower.slot, 50 * tower.level)) break
+        }
+      }
+    }
   }
   return s
 }
 
-const N = 30
-let total = 0
-for (let i = 0; i < 18; i++) {
-  const mul = (0.7 + (i / 17) * 2.3) * (i >= 12 ? 0.88 : 1)
-  const map = i < 6 ? 0 : i < 12 ? 1 : 2
-  let win = 0
-  let gate = 0
-  for (let k = 0; k < N; k++) {
-    const s = run(mul, map, 1 + (i * 14) / 150)
-    if (s.win) win++
-    gate += s.gateHp
+const TRIALS = 30
+for (const [label, plan] of Object.entries(PLANS)) {
+  let totalWins = 0
+  let stageRates: number[] = []
+  for (let stage = 0; stage < 18; stage++) {
+    let wins = 0
+    let remaining = 0
+    for (let trial = 0; trial < TRIALS; trial++) {
+      const result = simulate(stage, plan, stage * 1000 + trial + 1)
+      if (result.win) wins++
+      remaining += result.gateHp
+    }
+    totalWins += wins
+    stageRates.push(Math.round((wins / TRIALS) * 100))
+    if (label === '灵械混编') {
+      console.log(`第${String(stage + 1).padStart(2)}关 ×${((0.7 + (stage / 17) * 2.3) * (stage >= 12 ? 0.88 : 1)).toFixed(2)} 图${stage < 6 ? 0 : stage < 12 ? 1 : 2}  守成 ${stageRates[stage].toFixed(0).padStart(3)}%  余血 ${(remaining / TRIALS).toFixed(1)}/12`)
+    }
   }
-  const rate = (win / N) * 100
-  total += rate
-  console.log(`第${String(i + 1).padStart(2)}关 ×${mul.toFixed(2)} 图${map}  守成 ${rate.toFixed(0).padStart(3)}%  余血 ${(gate / N).toFixed(1)}/12`)
+  console.log(`${label.padEnd(6)} 全局守成 ${(totalWins / (18 * TRIALS) * 100).toFixed(1)}% · 单关守成 ${stageRates.join('/')}%`)
 }
-console.log(`\n平均守成率 ${(total / 18).toFixed(1)}%`)

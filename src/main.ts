@@ -11,6 +11,7 @@ import { renderTitle, renderChapter } from './game/title'
 import { createHomeScene } from './game/home'
 import { createBattleScene } from './game/battle/scene'
 import { createTdScene } from './game/td/scene'
+import { buildWaves, TdWaveTheme } from './game/td/core'
 import {
   createSect,
   makeEnemyUnit,
@@ -37,7 +38,7 @@ const AD_UNIT_ID = ''
 ads.setUnitId(AD_UNIT_ID)
 
 // 右上角“转发”菜单，标题就是玩家在聊天里看到的卡片文案
-p.enableShareMenu('昆仑山门已开，来与我一同推演因果')
+p.enableShareMenu('进入《灵与械》战术演练，体验灵修与机械的选择')
 assets.load('monk', 'art/monk.jpg')
 assets.load('foe0', 'art/foe.jpg')
 assets.load('foe1', 'art/foe1.jpg')
@@ -62,7 +63,7 @@ const USE_TD = true
 let phase: Phase = 'title'
 let elapsed = 0
 let chapterAt = 0
-let homeAt = 0
+let chapterPage = 0
 
 const loaded = loadSect(p)
 const sect = loaded.sect || createSect()
@@ -105,23 +106,17 @@ const home = createHomeScene(
   ads,
 )
 const battle = createBattleScene(p, r, s, audio, assets, ads)
-const tdScenes = [0, 1, 2].map((i) => createTdScene(p, r, s, audio, assets, buildWaves(), i))
-/** 幕与地图对应：一幕山门、二幕矿脉、三幕虚空 */
+const tdScenes = [0, 1, 2].map((i) => createTdScene(
+  p, r, s, audio, assets,
+  buildWaves(1, (['practice', 'machine', 'insect'] as TdWaveTheme[])[i]),
+  i,
+))
+/** 游戏原创演练关卡与阵线地图映射；不等同于小说章节或时间线。 */
 const MAP_BY_STAGE = [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2]
 let td = tdScenes[0]
 ;(globalThis as any).__TD = td
 if (!p.isWechat) {
   ;(globalThis as any).__PHASE = () => phase
-}
-
-function buildWaves(mul = 1) {
-  const m = (v: number) => Math.round(v * mul)
-  return [
-    { name: '杂兵', hp: m(212), speed: 34, count: 6, gap: 1.0 },
-    { name: '疾行者', hp: m(174), speed: 54, count: 8, gap: 0.78 },
-    { name: '重甲', hp: m(531), speed: 26, count: 4, gap: 1.5 },
-    { name: '首领', hp: m(2150), speed: 22, count: 1, gap: 0, boss: true },
-  ]
 }
 
 /** 已通关的关卡重刷只给三成奖励，避免无限重刷白颟资源 */
@@ -138,8 +133,9 @@ function stageReward(stage: Stage, win: boolean, turns: number) {
 function startTd(d: Disciple, stage: Stage) {
   const idx = Math.max(0, sect.stages.indexOf(stage))
   td = tdScenes[MAP_BY_STAGE[Math.min(MAP_BY_STAGE.length - 1, idx)]]
-  td.setWaves(buildWaves((0.7 + (idx / 17) * 2.3) * (idx >= 12 ? 0.88 : 1)))
-  // 弟子越强，塔越强：把局外养成（关卡强度、功法、器械）都接进塔防
+  const theme: TdWaveTheme = idx < 6 ? 'practice' : idx < 12 ? 'machine' : 'insect'
+  td.setWaves(buildWaves((0.7 + (idx / 17) * 2.3) * (idx >= 12 ? 0.88 : 1), theme))
+  // 同行伙伴越强，塔越强：把局外养成（关卡强度、功法、器械）都接进塔防
   td.setPower((1 + (stage.power - 30) / 150) * towerPowerBonus(sect))
   ;(globalThis as any).__TD = td
   td.setup(
@@ -165,7 +161,7 @@ function startTd(d: Disciple, stage: Stage) {
     // 引导提示并进结算提示，否则先写的那条会被后写的盖掉
     home.toast(
       win
-        ? `守住 · ${stage.name}｜修为 +${rw.insight} 灵石 +${rw.stones}${guideHint ? '｜可去「弟子」突破' : ''}`
+        ? `守住 · ${stage.name}｜修为 +${rw.insight} 灵石 +${rw.stones}${guideHint ? '｜可去「伙伴」突破' : ''}`
         : `失守 · 修为 +${rw.insight} 灵石 +${rw.stones}`,
     )
     phase = 'home'
@@ -174,7 +170,7 @@ function startTd(d: Disciple, stage: Stage) {
       // 撤退：不结算、不发奖励，避免把"失守"奖当补偿刷
       saveSect(p, sect)
       home.goHome()
-      home.toast('已退回山门 · 本局未结算')
+      home.toast('已返回演练大厅 · 本局未结算')
       phase = 'home'
     },
   )
@@ -212,7 +208,7 @@ function startBattle(d: Disciple, stage: Stage) {
       home.refresh()
       home.toast(
         win
-          ? `胜 · ${stage.name}｜修为 +${rw.insight} 灵石 +${rw.stones}${rw.cores ? ' 机关核 +' + rw.cores : ''}${guideHint ? '｜可去「弟子」突破' : ''}`
+          ? `胜 · ${stage.name}｜修为 +${rw.insight} 灵石 +${rw.stones}${rw.cores ? ' 机关核 +' + rw.cores : ''}${guideHint ? '｜可去「伙伴」突破' : ''}`
           : `败 · 修为 +${rw.insight} 灵石 +${rw.stones}`,
       )
       phase = 'home'
@@ -221,7 +217,7 @@ function startBattle(d: Disciple, stage: Stage) {
     Math.max(0, sect.stages.indexOf(stage)),
     () => {
       home.goHome()
-      home.toast('已退回山门')
+      home.toast('已返回演练大厅')
       phase = 'home'
     },
     firstBattle,
@@ -260,8 +256,16 @@ input.onTap((e) => {
     audio.play('tap', 0.55)
     phase = 'chapter'
     chapterAt = elapsed
-    homeAt = elapsed + 1900
+    chapterPage = 0
     p.vibrate(10)
+    return
+  }
+  if (phase === 'chapter') {
+    audio.play('tap', 0.55)
+    if (chapterPage < 3) chapterPage++
+    else phase = 'home'
+    chapterAt = elapsed
+    p.vibrate(8)
     return
   }
   if (phase === 'home') {
@@ -316,7 +320,7 @@ function drawPhase(time: number) {
       total: sect.stages.length,
     })
   }
-  else renderChapter(r, p, s, Math.min(1, (time - chapterAt) / 800))
+  else renderChapter(r, p, s, chapterPage, time - chapterAt, p.safeBottom)
 }
 
 let lastPhase: Phase = phase
@@ -358,8 +362,6 @@ function drawOverlay(time: number) {
 
 function render() {
   const time = elapsed
-  if (phase === 'chapter' && time > homeAt) phase = 'home'
-
   if (phase !== lastPhase) {
     lastPhase = phase
     phaseAt = time

@@ -15,10 +15,10 @@ export interface TdMap {
   label: string
 }
 
-/** 三套地图对应三幕，路径与塔位各不相同 */
+/** 三套不同路径与塔位的演练地图，分别展示修行、灵械和虫族战线阶段。 */
 export const MAPS: TdMap[] = [
   {
-    label: '山门石阶',
+    label: '修行之路 · 一',
     bg: 'scene0',
     path: [
       { x: 38, y: 74 },
@@ -41,7 +41,7 @@ export const MAPS: TdMap[] = [
     ],
   },
   {
-    label: '矿脉深处',
+    label: '灵械协同 · 二',
     bg: 'scene1',
     path: [
       { x: 54, y: 96 },
@@ -63,7 +63,7 @@ export const MAPS: TdMap[] = [
     ],
   },
   {
-    label: '虚空裂隙',
+    label: '虫族战线 · 三',
     bg: 'scene2',
     path: [
       { x: 196, y: 92 },
@@ -99,6 +99,8 @@ export interface TdEnemy {
   y: number
   bounty: number
   boss: boolean
+  /** 固定护甲减伤；至少承受 1 点伤害 */
+  armor: number
   /** 减速剩余时间（秒） */
   slow: number
 }
@@ -118,6 +120,8 @@ export interface TdTower {
   splash: number
   /** 命中后减速时长 */
   slowHit: number
+  /** 每次命中无视的固定护甲 */
+  armorPierce: number
   /** 灵/械流派：相邻异派塔之间会形成共鸣 */
   school: 'ling' | 'xie'
   /** 与之共鸣的塔位下标 */
@@ -138,7 +142,7 @@ export const RELIC_POOL: Relic[] = [
   { id: 'lingmai', name: '灵脉扩张', desc: '所有塔射程 +14%', kind: 'range', value: 0.14 },
   { id: 'jifeng', name: '疾风诀', desc: '所有塔攻速 +16%', kind: 'speed', value: 0.16 },
   { id: 'jucai', name: '聚财阵', desc: '击杀灵石 +30%', kind: 'gold', value: 0.3 },
-  { id: 'huti', name: '护体灵光', desc: '山门上限 +3 并回满', kind: 'gate', value: 3 },
+  { id: 'huti', name: '护体灵光', desc: '防线耐久上限 +3 并回满', kind: 'gate', value: 3 },
   { id: 'bingxin', name: '冰心诀', desc: '攻击附带减速', kind: 'slow', value: 0.7 },
   { id: 'poyu', name: '破玉劲', desc: '伤害 +10% 且射程 +8%', kind: 'mixed', value: 0.1 },
   { id: 'caiyuan', name: '财源广进', desc: '立刻得 140 灵石', kind: 'instant', value: 140 },
@@ -156,7 +160,7 @@ export const SHOP_ITEMS: ShopItem[] = [
   { id: 'dmg', name: '淬锋', desc: '伤害 +10%', base: 70 },
   { id: 'rng', name: '扩阵', desc: '射程 +8%', base: 60 },
   { id: 'spd', name: '催阵', desc: '攻速 +10%', base: 80 },
-  { id: 'gate', name: '修门', desc: '山门 +2', base: 90 },
+  { id: 'gate', name: '加固', desc: '防线耐久 +2', base: 90 },
 ]
 
 export function shopCost(s: TdState, item: ShopItem): number {
@@ -208,6 +212,8 @@ export function rollRelics(count = 3): Relic[] {
   return out
 }
 
+export type TdWaveTheme = 'practice' | 'machine' | 'insect'
+
 export interface TdWaveItem {
   name: string
   hp: number
@@ -215,6 +221,41 @@ export interface TdWaveItem {
   count: number
   gap: number
   boss?: boolean
+  armor?: number
+  /** 混合波的循环构成；用于在同一波中呈现不同速度/护甲的敌群 */
+  mix?: { name: string; hp: number; speed: number; armor?: number }[]
+}
+
+/**
+ * 关卡共用的四波短局模板：快群→混合群→重甲→首领。
+ * 具体章节与敌人来历仍待作者审阅；这里是可替换的游戏战斗配置。
+ */
+export function buildWaves(multiplier = 1, theme: TdWaveTheme = 'insect'): TdWaveItem[] {
+  const scale = (value: number) => Math.round(value * multiplier)
+  const names = theme === 'practice'
+    ? ['迅行靶', '基础靶', '重甲靶', '核心靶']
+    : theme === 'machine'
+      ? ['侦察机关', '机关卫队', '装甲机关', '机关核心']
+      : ['侦行虫', '虫群先锋', '甲壳卫士', '虫巢巨兽']
+  return [
+    {
+      name: `${names[0]}与${names[1]}`, hp: scale(176), speed: 40, count: 6, gap: 0.92,
+      mix: [
+        { name: names[0], hp: scale(142), speed: 49 },
+        { name: names[1], hp: scale(198), speed: 35 },
+      ],
+    },
+    {
+      name: `${names[2]}混编`, hp: scale(238), speed: 33, count: 5, gap: 1.02,
+      mix: [
+        { name: names[2], hp: scale(348), speed: 27, armor: 4 },
+        { name: names[1], hp: scale(198), speed: 35 },
+        { name: names[0], hp: scale(142), speed: 49 },
+      ],
+    },
+    { name: names[2], hp: scale(390), speed: 27, count: 4, gap: 1.12, armor: 4 },
+    { name: names[3], hp: scale(1900), speed: 21, count: 1, gap: 0, boss: true, armor: 2 },
+  ]
 }
 
 export interface TdState {
@@ -252,37 +293,40 @@ export interface TdState {
 
 export const TOWER_KINDS = {
   shen: {
-    name: '沈砚',
+    name: '破甲剑阵',
     art: 'monk',
     damage: 13,
     range: 92,
     interval: 0.85,
     splash: 0,
     slowHit: 0,
+    armorPierce: 4,
     school: 'ling',
-    desc: '灵修单体高伤，剑气破甲',
+    desc: '单体高伤 · 克制重甲',
   },
   aruo: {
-    name: '阿箬',
+    name: '群击炮阵',
     art: 'monk',
     damage: 6,
     range: 104,
     interval: 0.62,
     splash: 44,
     slowHit: 0,
+    armorPierce: 0,
     school: 'xie',
-    desc: '械修范围溅射，一扫一片',
+    desc: '范围溅射 · 清理虫群',
   },
   tietou: {
-    name: '铁头',
+    name: '迟滞弩阵',
     art: 'monk',
     damage: 4,
     range: 80,
     interval: 0.7,
     splash: 0,
     slowHit: 1.4,
+    armorPierce: 0,
     school: 'xie',
-    desc: '械修减速，拖住机潮',
+    desc: '命中减速 · 拦截快敌',
   },
 } as const
 
@@ -335,6 +379,7 @@ export function buildTower(s: TdState, slot: number, kind: TowerKind, cost: numb
     cd: 0,
     splash: k.splash,
     slowHit: k.slowHit,
+    armorPierce: k.armorPierce,
     school: k.school,
     links: [],
   })
@@ -349,7 +394,7 @@ export const RESONANCE_PER_LINK = 0.07
 
 /**
  * 灵械共鸣：不同流派的塔相邻时互相牵引，彼此增伤。
- * 这是「灵与械」在战斗层面的落点——逼玩家把两种弟子摆到一处，而不是全堆同一种。
+ * 这是「灵与械」在战斗层面的落点——逼玩家把两种单位摆到一处，而不是全堆同一种。
  */
 export function computeResonance(s: TdState) {
   for (const t of s.towers) t.links = []
@@ -469,19 +514,21 @@ function advance(e: TdEnemy, dist: number, path: Pt[]): boolean {
 
 function spawn(s: TdState, item: TdWaveItem) {
   const path = s.map.path
-  const hpScale = item.boss ? 1 : 1
+  const profile = item.mix?.[s.spawned % item.mix.length]
+  const hp = profile?.hp ?? item.hp
   s.enemies.push({
     id: `e${s.nextId++}`,
-    name: item.name,
-    hp: Math.round(item.hp * hpScale),
-    maxHp: Math.round(item.hp * hpScale),
-    speed: item.speed,
+    name: profile?.name ?? item.name,
+    hp: Math.round(hp),
+    maxHp: Math.round(hp),
+    speed: profile?.speed ?? item.speed,
     seg: 0,
     t: 0,
     x: path[0].x,
     y: path[0].y,
-    bounty: Math.round(item.hp * 0.16) + 6,
+    bounty: Math.round(hp * 0.16) + 6,
     boss: !!item.boss,
+    armor: Math.max(0, Math.floor(profile?.armor ?? item.armor ?? 0)),
     slow: 0,
   })
 }
@@ -595,7 +642,9 @@ export function tickTd(s: TdState, dt: number, waves: TdWaveItem[]): TdTickResul
     let dmgSum = 0
     const resMul = resonanceMul(t)
     for (const e of targets) {
-      const dmg = Math.round(t.damage * s.dmgMul * resMul * (support ? 0.5 : 1))
+      const rawDamage = t.damage * s.dmgMul * resMul * (support ? 0.5 : 1)
+      const effectiveArmor = Math.max(0, e.armor - t.armorPierce)
+      const dmg = Math.max(1, Math.round(rawDamage - effectiveArmor))
       e.hp -= dmg
       dmgSum += dmg
       const slow = Math.max(t.slowHit, s.globalSlow)

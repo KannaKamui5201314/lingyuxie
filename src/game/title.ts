@@ -1,6 +1,7 @@
 import { Renderer } from '../core/renderer'
 import { Platform } from '../core/platform'
 import { THEME, FONT } from '../ui/theme'
+import { button, panel } from '../ui/kit'
 
 const easeOut = (x: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3)
 const easeOutBack = (x: number) => {
@@ -15,7 +16,7 @@ export interface TitleProgress {
   total: number
 }
 
-/** 远山剪影：两层不同透明度，制造纵深，比纯星空更有“昆仑”味 */
+/** 远山剪影：两层不同透明度，制造纵深，呼应修仙旅程。 */
 function ridge(
   r: Renderer,
   w: number,
@@ -137,7 +138,7 @@ export function renderTitle(r: Renderer, p: Platform, s: number, time: number, p
   const cx = p.width / 2
   const cy = p.height * 0.44
 
-  // 远山：先铺两层剪影，标题才有“站在山门前”的空间感
+  // 远山：先铺两层剪影，构建旅途开场的空间感
   ridge(r, p.width, p.height, p.height * 0.6, 46 * s, 'rgba(24,33,44,0.45)', time, 0.7, 0.8)
   ridge(r, p.width, p.height, p.height * 0.68, 62 * s, 'rgba(18,25,33,0.8)', time, 2.1, 1.2)
   ridge(r, p.width, p.height, p.height * 0.76, 44 * s, 'rgba(11,15,20,0.96)', time, 3.9, 1.8)
@@ -199,7 +200,7 @@ export function renderTitle(r: Renderer, p: Platform, s: number, time: number, p
   const subAlpha = Math.max(0, enter - 0.3) / 0.7
   ctx.save()
   ctx.globalAlpha = subAlpha
-  r.text('修 仙 · 科 技 · 虚 空', cx, cy + 40 * s, {
+  r.text('寻找妹妹 · 修仙 · 灵械', cx, cy + 40 * s, {
     size: 10.5 * s,
     color: THEME.text.secondary,
     align: 'center',
@@ -256,36 +257,138 @@ export function renderTitle(r: Renderer, p: Platform, s: number, time: number, p
   }
 }
 
-export function renderChapter(r: Renderer, p: Platform, s: number, progress: number) {
-  const a = easeOut(progress)
-  const ctx = r.ctx
-  const cy = p.height * 0.4
-  ctx.globalAlpha = a
+const PROLOGUE = [
+  {
+    kicker: '原作第一章 · 异象现',
+    title: '一个寻常清晨',
+    body: '2018 年夏国，刚结束大学生活的陈听风乘车返乡。公交站台上，人们忽然看见一道从太阳方向延伸而来的金色裂隙。',
+  },
+  {
+    kicker: '归途上的消息',
+    title: '人人都在议论',
+    body: '陈听风在返乡途中听到各种猜测，回到家后又看见新闻里的异象与各地混乱。眼前的光是真的，成因却无人知晓。',
+  },
+  {
+    kicker: '回到家以后',
+    title: '兄妹商量对策',
+    body: '陈听雨拿手机问他怎么看天裂。兄妹谈起网上猜测，核对买好的物资，也记挂着远方父母。',
+  },
+  {
+    kicker: '寻找陈听雨',
+    title: '从修行走向灵械',
+    body: '这是游戏对长篇旅程的方向性概括：寻找妹妹、走上修仙与机械飞升的道路，并面对虫族。具体事件顺序仍以小说原文为准。',
+  },
+] as const
 
-  r.text('第一幕', p.width / 2, cy - 28 * s, {
+/** 前三页依据第 1 章可读梗概转述；末页是获作者授权的主轴概括，不代表逐章原文。 */
+export function renderChapter(r: Renderer, p: Platform, s: number, page: number, time: number, safeBottom = 0) {
+  const ctx = r.ctx
+  const w = p.width
+  const h = p.height
+  const cx = w * 0.63
+  const skyY = h * 0.22
+  const entry = PROLOGUE[Math.max(0, Math.min(PROLOGUE.length - 1, page))]
+  const fade = easeOut(Math.min(1, Math.max(0, (time - 1) / 240)))
+
+  // Canvas 天象占位：用一轮日光与断裂金线概括远处天裂，不呈现为陈听风亲眼目击镜头。
+  const glow = ctx.createRadialGradient(cx, skyY, 1, cx, skyY, 82 * s)
+  glow.addColorStop(0, 'rgba(255,220,155,0.18)')
+  glow.addColorStop(0.35, 'rgba(232,193,112,0.10)')
+  glow.addColorStop(1, 'rgba(232,193,112,0)')
+  ctx.fillStyle = glow
+  ctx.fillRect(cx - 86 * s, skyY - 86 * s, 172 * s, 172 * s)
+  r.circle(cx, skyY, 13 * s, 'rgba(246,216,163,0.19)')
+  r.circle(cx, skyY, 5 * s, 'rgba(255,231,181,0.72)')
+
+  const fissure = [
+    [cx + 2 * s, skyY - 94 * s],
+    [cx - 5 * s, skyY - 49 * s],
+    [cx + 7 * s, skyY - 18 * s],
+    [cx - 9 * s, skyY + 14 * s],
+    [cx + 4 * s, skyY + 40 * s],
+    [cx - 3 * s, skyY + 74 * s],
+  ]
+  ctx.save()
+  ctx.globalAlpha = 0.56 + 0.16 * Math.sin(time * 0.002)
+  ctx.beginPath()
+  fissure.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)))
+  ctx.strokeStyle = 'rgba(232,193,112,0.18)'
+  ctx.lineWidth = 8 * s
+  ctx.stroke()
+  ctx.strokeStyle = 'rgba(255,226,168,0.78)'
+  ctx.lineWidth = 1.2 * s
+  ctx.stroke()
+  ctx.restore()
+
+  const hillY = h * 0.35
+  ctx.save()
+  ctx.beginPath()
+  ctx.moveTo(0, hillY + 12 * s)
+  ctx.lineTo(w * 0.18, hillY - 23 * s)
+  ctx.lineTo(w * 0.34, hillY + 3 * s)
+  ctx.lineTo(w * 0.55, hillY - 31 * s)
+  ctx.lineTo(w * 0.79, hillY + 7 * s)
+  ctx.lineTo(w, hillY - 12 * s)
+  ctx.lineTo(w, h * 0.42)
+  ctx.lineTo(0, h * 0.42)
+  ctx.closePath()
+  ctx.fillStyle = 'rgba(18,24,32,0.78)'
+  ctx.fill()
+  ctx.restore()
+
+  ctx.save()
+  ctx.globalAlpha = fade
+  const titleY = h * 0.405
+  r.text(entry.kicker, w / 2, titleY - 31 * s, {
     size: FONT.small * s,
-    color: THEME.text.muted,
+    color: THEME.text.gold,
     align: 'center',
     baseline: 'middle',
   })
-  r.text('灵潮将至', p.width / 2, cy + 6 * s, {
+  r.text(entry.title, w / 2, titleY + 2 * s, {
     size: FONT.h1 * s,
-    color: THEME.ling.bright,
+    color: THEME.text.primary,
     weight: 500,
     align: 'center',
     baseline: 'middle',
   })
+  const cardW = Math.min(w - 36 * s, 360 * s)
+  const cardH = Math.min(228 * s, h * 0.30)
+  const cardX = (w - cardW) / 2
+  const cardY = h * 0.472
+  panel(r, cardX, cardY, cardW, cardH, 15 * s, {
+    fill: 'rgba(18,24,32,0.94)',
+    stroke: 'rgba(232,193,112,0.20)',
+    shadow: false,
+  })
+  r.wrapText(entry.body, cardX + 20 * s, cardY + 27 * s, cardW - 40 * s, {
+    size: 13 * s,
+    color: THEME.text.secondary,
+    lineHeight: 23 * s,
+  })
 
-  const lineW = 44 * s * a
-  r.glowLine(p.width / 2 - lineW, cy + 40 * s, p.width / 2 + lineW, cy + 40 * s, 'rgba(232,193,112,0.38)', 1)
+  const progressY = cardY + cardH + 23 * s
+  const dotGap = 18 * s
+  for (let i = 0; i < PROLOGUE.length; i++) {
+    const dx = w / 2 + (i - (PROLOGUE.length - 1) / 2) * dotGap
+    r.circle(dx, progressY, i === page ? 3.5 * s : 2 * s, i === page ? THEME.text.gold : 'rgba(230,233,239,0.28)')
+  }
+  ctx.restore()
 
-  ctx.globalAlpha = a * 0.85
-  r.wrapText(
-    '灵脉枯竭的第三百年，第一台会呼吸的机关在昆仑山下睁开了眼。',
-    p.width * 0.14,
-    cy + 68 * s,
-    p.width * 0.72,
-    { size: FONT.body * s, color: THEME.text.secondary, align: 'center', lineHeight: 24 * s },
-  )
-  ctx.globalAlpha = 1
+  const hintY = h - safeBottom - 56 * s
+  const last = page >= PROLOGUE.length - 1
+  if (last) {
+    const bw = Math.min(w - 48 * s, 280 * s)
+    button(r, (w - bw) / 2, hintY - 20 * s, bw, 46 * s, '开始寻妹之旅', {
+      size: 13 * s,
+    })
+  } else {
+    const pulse = 0.58 + 0.28 * (0.5 + 0.5 * Math.sin(time * 0.0024))
+    r.text('轻触继续', w / 2, hintY, {
+      size: 12 * s,
+      color: `rgba(230,233,239,${pulse.toFixed(2)})`,
+      align: 'center',
+      baseline: 'middle',
+    })
+  }
 }

@@ -20,7 +20,6 @@ import {
   breakthroughCost,
   MAX_DISCIPLES,
   RECRUIT_COST,
-  SHARE_REWARD_STONES,
   canRecruit,
   recruitDisciple,
   canBreakthrough,
@@ -28,8 +27,6 @@ import {
   checkinDay,
   currentStage,
   doCheckin,
-  doShare,
-  shareLeft,
   formatDuration,
   isStageUnlocked,
   pathLabel,
@@ -38,8 +35,8 @@ import {
   realmNeed,
 } from './sect'
 
-const TABS = ['山门', '弟子', '功法', '械库']
-const ACT_NAMES = ['灵潮将至', '矿脉回响', '虚空之上']
+const TABS = ['寻妹', '伙伴', '功法', '机关']
+const ACT_NAMES = ['寻妹与修仙', '灵械融合', '虫族战线']
 
 function hit(n: LayoutNode, x: number, y: number): boolean {
   return x >= n.x && x <= n.x + n.w && y >= n.y && y <= n.y + n.h
@@ -143,6 +140,15 @@ export function createHomeScene(
     return Math.max(1, Math.ceil(sect.stages.length / STAGE_PAGE))
   }
 
+  function startStageAt(index: number) {
+    const stage = sect.stages[index]
+    if (!stage || !isStageUnlocked(sect, index)) return false
+    const d = sect.disciples.find((x) => x.id === 'd1') ?? sect.disciples[0]
+    if (!d) return false
+    onSortie(d, stage)
+    return true
+  }
+
   function openStages() {
     // 直接翻到当前进度所在的那一页
     const cur = sect.stages.findIndex((st) => !st.cleared)
@@ -166,7 +172,7 @@ export function createHomeScene(
     const balR = node({ w: 46 * s, h: 26 * s })
     balRow.children = [balL, balTrack, balR]
 
-    const goalCell = node({ h: 58 * s })
+    const goalCell = node({ h: 74 * s })
     const recentTitle = node({ h: 22 * s })
     const recentList = node({ dir: 'column', gap: 8 * s, h: 3 * 21 * s + 2 * 8 * s }, [])
     const recentCells: LayoutNode[] = []
@@ -410,18 +416,9 @@ export function createHomeScene(
 
     if (tab === 0) {
       if (shareEntry && hit(shareEntry, x, y)) {
-        if (shareLeft(sect) <= 0) {
-          toast('今日分享次数用完了，明天再来')
-          return
-        }
         audio.play('tap', 0.5)
-        // 微信不返回分享结果，行业惯例是调用即给奖励，靠次数上限兜底
-        p.share('昆仑山门已开，来与我一同推演因果')
-        if (doShare(sect)) {
-          onDirty()
-          rebuild()
-          toast(`分享成功 · 灵石 +${SHARE_REWARD_STONES}（今日还剩 ${shareLeft(sect)} 次）`)
-        }
+        p.share('进入《灵与械》战术演练，体验灵修与机械的选择')
+        toast('已打开分享面板 · 分享不提供资源奖励')
         return
       }
       if (checkinEntry && hit(checkinEntry, x, y)) {
@@ -570,7 +567,7 @@ export function createHomeScene(
 
     // 标题：左侧竖条 + 主标题 + 幕次标签
     fillRR(ctx, title.x, title.y + 9 * s, 3 * s, 21 * s, 1.5 * s, THEME.ling.base)
-    r.text('昆仑山门', title.x + 12 * s, title.y + title.h * 0.72, {
+    r.text('继续寻找陈听雨', title.x + 12 * s, title.y + title.h * 0.72, {
       size: 24 * s,
       color: THEME.text.primary,
       weight: 500,
@@ -604,7 +601,7 @@ export function createHomeScene(
     const learnedArts = sect.arts.filter((a) => a.learned).length
     const builtMachines = sect.machines.filter((m) => m.built).length
     const statsData = [
-      { v: String(sect.disciples.length), l: '门下弟子', c: THEME.ling.bright, ic: 'user' as IconKind },
+      { v: String(sect.disciples.length), l: '同行伙伴', c: THEME.ling.bright, ic: 'user' as IconKind },
       { v: `${learnedArts}/${sect.arts.length}`, l: '已习功法', c: THEME.text.gold, ic: 'book' as IconKind },
       { v: `${builtMachines}/${sect.machines.length}`, l: '已造器械', c: THEME.xie.bright, ic: 'gear' as IconKind },
     ]
@@ -659,44 +656,44 @@ export function createHomeScene(
       stroke: 'rgba(79,209,176,0.16)',
       accent: 'ling',
     })
-    // 目标随幕次走，而不是一句永远不变的闲话
+    // 当前关卡仍是游戏原创演练；与小说正史分开展示。
     const goals = [
-      '守住山门石阶，查清叛门弟子为何而来。',
-      '深入矿脉，截断机傀的自铸炉心。',
-      '封住虚空裂隙，别让虫群踏进山门。',
+      '陈听风踏上寻妹之路：先修炼灵法，以布阵守住前行路线。',
+      '逐步解锁机关，以灵驱械；不同流派相邻可触发共鸣。',
+      '面对虫族威胁，组合已掌握的灵法与机械能力守住战线。',
     ]
     const nextStageNow = sect.stages.find((st) => !st.cleared)
     const goalName = nextStageNow ? nextStageNow.name.split('·')[1]?.trim() ?? nextStageNow.name : ''
-    r.text(nextStageNow ? `当前目标 · 下一相「${goalName}」` : '当前目标 · 三幕已尽', goalCell.x + 14 * s, goalCell.y + 14 * s, {
+    r.text(nextStageNow ? `主线推演 · 下一关「${goalName}」` : '主线推演 · 本阶段已完成', goalCell.x + 14 * s, goalCell.y + 14 * s, {
       size: 9.5 * s,
       color: THEME.ling.bright,
       baseline: 'middle',
     })
     r.wrapText(
-      nextStageNow ? goals[act.act - 1] : '三幕已尽，可重演旧相磨砺阵势。',
+      nextStageNow ? goals[act.act - 1] : '可重玩已完成关卡；继续寻找陈听雨，并走向灵械与虫族战线。',
       goalCell.x + 14 * s,
       goalCell.y + 24 * s,
       goalCell.w - 28 * s,
       { size: 12 * s, color: THEME.text.secondary, lineHeight: 17 * s },
     )
 
-    r.text('山门近况', recentTitle.x, recentTitle.y + recentTitle.h / 2, {
+    r.text('旅途近况', recentTitle.x, recentTitle.y + recentTitle.h / 2, {
       size: 10 * s,
       color: THEME.text.muted,
       baseline: 'middle',
     })
-    // 山门近况改成真实状态，而不是三句永远不变的闲话
+    // 旅途近况显示真实成长与下一步目标
     const topDisciple = sect.disciples.reduce((a, b) => (b.realmIndex > a.realmIndex ? b : a), sect.disciples[0])
     const readyOne = sect.disciples.find((d) => canBreakthrough(d))
     const nextStage = sect.stages.find((st) => !st.cleared)
     const recents = [
       clearedCount === 0
-        ? '试剑石前尚无战绩，今日便可推演第一相'
+        ? '旅途才刚开始：守住第一条路，继续寻找妹妹。'
         : nextStage
-          ? `已破 ${clearedCount} 相 · 下一相「${nextStage.name}」`
-          : `已破 ${clearedCount} 相 · 三幕已尽，可重演旧相`,
-      topDisciple ? `${sect.disciples.length} 名弟子在册 · ${topDisciple.name} 已至${realmName(topDisciple)}` : '门下暂无人手',
-      readyOne ? `${readyOne.name} 修为已满，可去「弟子」突破` : canCheckin(sect) ? '今日尚未签到，可在下方领取' : '灵脉平稳，修为与灵石都在增长',
+          ? `已完成 ${clearedCount} 段 · 下一步「${nextStage.name}」`
+          : `已完成 ${clearedCount} 段 · 可重玩关卡继续精进`,
+      topDisciple ? `${sect.disciples.length} 位伙伴同行 · ${topDisciple.name} 已至${realmName(topDisciple)}` : '暂无同行伙伴',
+      readyOne ? `${readyOne.name} 修为已满，可去「伙伴」突破` : canCheckin(sect) ? '今日尚未签到，可在下方领取' : '修为与灵石积累中，为下一段旅程做准备',
     ]
     recentCellNodes.forEach((c, i) => {
       if (!recents[i]) return
@@ -742,21 +739,20 @@ export function createHomeScene(
 
     const shareNode = shareEntry
     if (shareNode) {
-      const left = shareLeft(sect)
       const held = press.holding(shareNode) || press.flash(shareNode)
       panel(r, shareNode.x, shareNode.y, shareNode.w, shareNode.h, 12 * s, {
         fill: held ? 'rgba(255,255,255,0.07)' : THEME.bg.surface,
-        accent: left > 0 ? 'ling' : undefined,
+        accent: 'ling',
       })
-      icon(r, 'share', shareNode.x + 19 * s, shareNode.y + shareNode.h / 2, 12 * s, left > 0 ? THEME.ling.base : THEME.text.muted, 1.3)
-      r.text('分享', shareNode.x + 33 * s, shareNode.y + shareNode.h / 2, {
+      icon(r, 'share', shareNode.x + 19 * s, shareNode.y + shareNode.h / 2, 12 * s, THEME.ling.base, 1.3)
+      r.text('邀请好友', shareNode.x + 33 * s, shareNode.y + shareNode.h / 2, {
         size: 12.5 * s,
-        color: left > 0 ? THEME.text.primary : THEME.text.muted,
+        color: THEME.text.primary,
         baseline: 'middle',
       })
-      r.text(left > 0 ? `灵石 +${SHARE_REWARD_STONES}` : '明日再来', shareNode.x + shareNode.w - 12 * s, shareNode.y + shareNode.h / 2, {
-        size: 10.5 * s,
-        color: left > 0 ? THEME.ling.bright : THEME.text.muted,
+      r.text('不发放资源', shareNode.x + shareNode.w - 12 * s, shareNode.y + shareNode.h / 2, {
+        size: 10 * s,
+        color: THEME.text.secondary,
         align: 'right',
         baseline: 'middle',
       })
@@ -766,9 +762,9 @@ export function createHomeScene(
     const needGuide = sect.stages[0] && !sect.stages[0].cleared
     const allCleared = clearedCount >= sect.stages.length
     const held = press.holding(btn) || press.flash(btn)
-    button(r, btn.x, btn.y, btn.w, btn.h, '推演因果', {
+    button(r, btn.x, btn.y, btn.w, btn.h, '开启旅程', {
       pressed: held,
-      sub: needGuide ? '从这里开始' : allCleared ? '三幕已尽 · 可重演旧相' : `第 ${clearedCount + 1} 关待推演`,
+      sub: needGuide ? '从这里开始' : allCleared ? '阶段完成 · 可重玩关卡' : `第 ${clearedCount + 1} 关待推演`,
       subColor: needGuide ? `rgba(255,255,255,${(0.45 + 0.35 * ease.breathe(time * 0.0026)).toFixed(2)})` : undefined,
       size: 16 * s,
     })
@@ -785,9 +781,9 @@ export function createHomeScene(
     ctx.restore()
   }
 
-  function drawDisciples() {
+  function drawCompanions() {
     const title = panelNodes.title
-    r.text('门下弟子', title.x, title.y + title.h / 2, {
+    r.text('同行伙伴', title.x, title.y + title.h / 2, {
       size: 17 * s,
       color: THEME.text.primary,
       weight: 500,
@@ -839,7 +835,7 @@ export function createHomeScene(
         color: THEME.text.gold,
         baseline: 'middle',
       })
-      r.text('出战', c.x + c.w - 22 * s, tagY + 8.5 * s, {
+      r.text('同行', c.x + c.w - 22 * s, tagY + 8.5 * s, {
         size: 11 * s,
         color: THEME.ling.bright,
         align: 'right',
@@ -884,7 +880,7 @@ export function createHomeScene(
       const hh = recruitBtn.h * 0.72
       const yy = recruitBtn.y + (recruitBtn.h - hh) / 2
       if (full) {
-        chip(r, recruitBtn.x, yy, recruitBtn.w, hh, '门中已满', THEME.text.muted, 10.5 * s, 'rgba(255,255,255,0.05)')
+        chip(r, recruitBtn.x, yy, recruitBtn.w, hh, '队伍已满', THEME.text.muted, 10.5 * s, 'rgba(255,255,255,0.05)')
       } else {
         chip(
           r,
@@ -892,7 +888,7 @@ export function createHomeScene(
           yy,
           recruitBtn.w,
           hh,
-          `广纳门人 ${RECRUIT_COST}`,
+          `招募伙伴 ${RECRUIT_COST}`,
           rec.ok ? THEME.text.gold : THEME.text.muted,
           10.5 * s,
           held && rec.ok ? 'rgba(232,193,112,0.28)' : 'rgba(232,193,112,0.14)',
@@ -1056,7 +1052,7 @@ export function createHomeScene(
         align: 'center',
         baseline: 'middle',
       })
-      // 首胜后提示去弟子面板突破
+      // 首胜后提示去伙伴面板突破
       if (i === 1 && sect.guide === 2) {
         const pulse = 0.5 + 0.5 * Math.sin(time * 0.005)
         r.circle(c.x + c.w / 2 + 14 * s, c.y + 9 * s, 3 * s, `rgba(224,92,92,${(0.5 + pulse * 0.5).toFixed(2)})`)
@@ -1240,7 +1236,7 @@ export function createHomeScene(
     ctx.translate(0, (1 - ea) * 10 * s)
     if (view === 'stages') drawStages()
     else if (tab === 0) drawSectPanel(time)
-    else if (tab === 1) drawDisciples()
+    else if (tab === 1) drawCompanions()
     else if (tab === 2) drawArts()
     else drawMachines()
     ctx.restore()
@@ -1295,7 +1291,7 @@ export function createHomeScene(
         baseline: 'middle',
       })
       const capped = offline.minutes >= 480
-      r.text(`门下弟子修行 ${formatDuration(offline.minutes)}${capped ? '（达上限）' : ''}`, W / 2, cy + 68 * s, {
+      r.text(`同行者修行 ${formatDuration(offline.minutes)}${capped ? '（达上限）' : ''}`, W / 2, cy + 68 * s, {
         size: 11.5 * s,
         color: THEME.text.muted,
         align: 'center',
@@ -1452,6 +1448,9 @@ export function createHomeScene(
   if (!p.isWechat) {
     ;(globalThis as any).__LYX = {
       navCells,
+      get view() {
+        return view
+      },
       content,
       get tab() {
         return tab
@@ -1476,6 +1475,9 @@ export function createHomeScene(
       },
       get actionBtn() {
         return actionBtn
+      },
+      get startStageAt() {
+        return startStageAt
       },
     }
   }

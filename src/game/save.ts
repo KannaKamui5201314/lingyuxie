@@ -3,7 +3,7 @@ import { Art, Checkin, Disciple, Machine, Path, REALMS, Sect, ShareState, Stage,
 
 const KEY = 'lyx_save'
 const BROKEN_KEY = 'lyx_save_broken'
-const VERSION = 1
+const VERSION = 2
 
 export interface LoadResult {
   sect: Sect
@@ -17,12 +17,23 @@ type Rec = Record<string, unknown>
 
 /**
  * 版本迁移表：key 是「旧版本号」，函数把它升到 key+1。
- * 目前只有 v0（无 v 字段的早期存档）→ v1（补 cores）。
+ * v0（早期存档）→ v1（补 cores）→ v2（首位弟子身份改为陈听风，保留其他进度）。
  */
 const MIGRATIONS: Record<number, (d: Rec) => Rec> = {
   0: (d) => {
     const s = (d.sect ?? {}) as Rec
     return { ...d, v: 1, sect: { ...s, cores: typeof s.cores === 'number' ? s.cores : 0 } }
+  },
+  1: (d) => {
+    const s = (d.sect ?? {}) as Rec
+    const disciples = Array.isArray(s.disciples)
+      ? s.disciples.map((entry) =>
+          entry && typeof entry === 'object' && (entry as Rec).id === 'd1'
+            ? { ...(entry as Rec), name: '陈听风' }
+            : entry,
+        )
+      : s.disciples
+    return { ...d, v: 2, sect: { ...s, disciples } }
   },
 }
 
