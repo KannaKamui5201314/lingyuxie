@@ -291,6 +291,9 @@ export interface TdState {
   ultCount: number
 }
 
+/** 溅射命中主目标外的单位会承受较低伤害，避免群击塔兼任单体主输出。 */
+export const SPLASH_SECONDARY_MULTIPLIER = 0.55
+
 export const TOWER_KINDS = {
   shen: {
     name: '破甲剑阵',
@@ -642,7 +645,8 @@ export function tickTd(s: TdState, dt: number, waves: TdWaveItem[]): TdTickResul
     let dmgSum = 0
     const resMul = resonanceMul(t)
     for (const e of targets) {
-      const rawDamage = t.damage * s.dmgMul * resMul * (support ? 0.5 : 1)
+      const splashMul = e === best ? 1 : SPLASH_SECONDARY_MULTIPLIER
+      const rawDamage = t.damage * s.dmgMul * resMul * (support ? 0.5 : 1) * splashMul
       const effectiveArmor = Math.max(0, e.armor - t.armorPierce)
       const dmg = Math.max(1, Math.round(rawDamage - effectiveArmor))
       e.hp -= dmg

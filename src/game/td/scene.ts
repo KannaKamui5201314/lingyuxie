@@ -1259,7 +1259,7 @@ export function createTdScene(
       const hasBoss = waveList.some((w) => w.boss)
       const label = `${ACT_LABELS[Math.min(ACT_LABELS.length - 1, mapIndex)]} · 共 ${waveList.length} 波${hasBoss ? ' · 首领' : ''}`
       const sub = w0.mix
-        ? `首波 ${w0.count} 只混编 · 注意不同目标特性`
+        ? '首波含快敌 · 先布迟滞弩控速'
         : `首波 ${w0.name} ×${w0.count}`
       const cw = 216 * s
       const cyy = f.y + 14 * s

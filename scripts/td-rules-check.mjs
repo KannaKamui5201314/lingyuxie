@@ -8,7 +8,15 @@ const result = await build({
   format: 'esm',
   write: false,
 })
-const { MAPS, TOWER_KINDS, buildTower, buildWaves, createTd, tickTd } = await import(
+const {
+  MAPS,
+  SPLASH_SECONDARY_MULTIPLIER,
+  TOWER_KINDS,
+  buildTower,
+  buildWaves,
+  createTd,
+  tickTd,
+} = await import(
   `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`,
 )
 
@@ -60,4 +68,46 @@ const cannonDamage = oneShotDamage(cannon, 5)
 assert.equal(swordDamage, Math.max(1, sword.damage - 1))
 assert.equal(cannonDamage, Math.max(1, cannon.damage - 5))
 assert.ok(swordDamage > cannonDamage)
-console.log(`PASS 混编波次、敌人速度/护甲、灵剑破甲：灵剑 ${swordDamage} / 震荡炮 ${cannonDamage}`)
+
+function splashDamage(tower) {
+  const state = createTd(MAPS[0])
+  state.map = { ...MAPS[0], path: [{ x: 0, y: 0 }, { x: 1000, y: 0 }], slots: [{ x: 0, y: 0 }] }
+  state.towers = [{ ...tower, slot: 0, links: [], cd: 0, range: 2000 }]
+  state.enemies = [
+    { id: 'primary', name: 'primary', hp: 1000, maxHp: 1000, speed: 0, seg: 0, t: 0, x: 10, y: 0, bounty: 0, boss: false, armor: 0, slow: 0 },
+    { id: 'secondary', name: 'secondary', hp: 1000, maxHp: 1000, speed: 0, seg: 0, t: 0, x: 30, y: 0, bounty: 0, boss: false, armor: 0, slow: 0 },
+  ]
+  tickTd(state, 0, [])
+  return state.enemies.map((enemy) => 1000 - enemy.hp)
+}
+
+const splashHits = splashDamage(cannon)
+assert.equal(SPLASH_SECONDARY_MULTIPLIER, 0.55)
+assert.deepEqual(splashHits, [cannon.damage, Math.round(cannon.damage * SPLASH_SECONDARY_MULTIPLIER)])
+
+const flow = createTd(MAPS[0])
+flow.map = { ...MAPS[0], slots: [{ x: 100, y: 100 }] }
+flow.towers = [{ ...sword, slot: 0, links: [], range: 2000, damage: 10000, interval: 0.1, cd: 0 }]
+const flowWaves = [
+  { name: 'practice', hp: 1, speed: 0, count: 1, gap: 0 },
+  { name: 'boss', hp: 1, speed: 0, count: 1, gap: 0, boss: true },
+]
+for (let i = 0; i < 20 && !flow.over; i++) {
+  tickTd(flow, 0.1, flowWaves)
+  if (flow.pending) flow.pending = null
+}
+assert.equal(flow.over, true)
+assert.equal(flow.win, true)
+assert.equal(flow.killed, 2)
+
+const defeat = createTd(MAPS[0])
+defeat.map = { ...MAPS[0], path: [{ x: 0, y: 0 }, { x: 0.1, y: 0 }], slots: [] }
+defeat.gateHp = 1
+tickTd(defeat, 1, [{ name: 'leaker', hp: 1, speed: 1, count: 1, gap: 0 }])
+assert.equal(defeat.over, true)
+assert.equal(defeat.win, false)
+assert.equal(defeat.gateHp, 0)
+
+console.log(`PASS 混编波次、速度/护甲、破甲：灵剑 ${swordDamage} / 震荡炮 ${cannonDamage}`)
+console.log(`PASS 群击副目标降伤：${splashHits[0]} / ${splashHits[1]}（副目标系数 ${SPLASH_SECONDARY_MULTIPLIER}）`)
+console.log('PASS 核心流程：清波→结算胜利 / 防线失守→失败')
